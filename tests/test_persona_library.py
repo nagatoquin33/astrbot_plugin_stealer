@@ -23,10 +23,8 @@ def env():
             setattr(cfg, key, value)
         return True
     cfg.update_config = update
-    conv = SimpleNamespace(get_curr_conversation_id=AsyncMock(return_value="c"),
-                           get_conversation=AsyncMock(return_value=SimpleNamespace(persona_id="bound")))
-    manager = SimpleNamespace(resolve_selected_persona=AsyncMock(return_value=("bot_fun", {}, None, False)))
-    plugin = SimpleNamespace(plugin_config=cfg, context=SimpleNamespace(conversation_manager=conv, persona_manager=manager))
+    manager = SimpleNamespace(resolve_selected_persona=AsyncMock(return_value=("bot_fun", {}, False)))
+    plugin = SimpleNamespace(plugin_config=cfg, context=SimpleNamespace(persona_manager=manager))
     event = SimpleNamespace(unified_msg_origin="adapter:group:1", group="1", get_platform_name=lambda: "onebot")
     return SimpleNamespace(plugin=plugin, event=event, cfg=cfg, manager=manager)
 
@@ -35,14 +33,14 @@ def env():
 async def test_persona_mapping_and_scope(env):
     await prepare_persona_scope(env.plugin, env.event)
     env.manager.resolve_selected_persona.assert_awaited_with(
-        umo="adapter:group:1", conversation_persona_id="bound", platform_name="onebot"
+        umo="adapter:group:1", platform_name="onebot"
     )
     scope = MemeScopeService(env.plugin)
     assert scope._is_entry_allowed_for_event({"character": "revenant"}, env.event)
     assert scope._is_entry_allowed_for_event({"character": ""}, env.event)
     assert not scope._is_entry_allowed_for_event({"character": "other"}, env.event)
     assert not scope._is_entry_allowed_for_event({"character": "revenant", "scope_mode": "local", "origin_target": "group:2"}, env.event)
-    env.manager.resolve_selected_persona.return_value = ("other", {}, None, False)
+    env.manager.resolve_selected_persona.return_value = ("other", {}, False)
     await prepare_persona_scope(env.plugin, env.event)
     assert not scope._is_entry_allowed_for_event({"character": "revenant"}, env.event)
     assert scope._is_entry_allowed_for_event({"character": "other"}, env.event)
@@ -52,7 +50,7 @@ async def test_persona_mapping_and_scope(env):
 
 @pytest.mark.asyncio
 async def test_missing_persona_is_general(env):
-    env.manager.resolve_selected_persona.return_value = ("[%None]", None, None, False)
+    env.manager.resolve_selected_persona.return_value = ("[%None]", None, False)
     await prepare_persona_scope(env.plugin, env.event)
     assert not MemeScopeService(env.plugin)._is_entry_allowed_for_event({"character": "revenant"}, env.event)
     env.manager.resolve_selected_persona.side_effect = RuntimeError("not available")
@@ -80,7 +78,7 @@ async def test_search_ranks_current_character_and_hides_other(env, tmp_path):
     results = await selector.smart_search("开心的猫咪大笑", limit=5, idx=index, event=env.event)
     result_paths = [item[0] for item in results]
     assert result_paths == [str(paths[1])]
-    env.manager.resolve_selected_persona.return_value = ("other", {}, None, False)
+    env.manager.resolve_selected_persona.return_value = ("other", {}, False)
     results = await selector.smart_search("开心的猫咪大笑", limit=5, idx=index, event=env.event)
     result_paths = [item[0] for item in results]
     assert result_paths == [str(paths[2])]
@@ -99,7 +97,7 @@ async def test_send_rechecks_persona_after_search(env, tmp_path):
     selector = MemeSelector(env.plugin)
     selector.send_emoji_message = AsyncMock(return_value="image")
     await prepare_persona_scope(env.plugin, env.event)
-    env.manager.resolve_selected_persona.return_value = ("other", {}, None, False)
+    env.manager.resolve_selected_persona.return_value = ("other", {}, False)
     assert not await selector.send_emoji_with_text(env.event, str(path), "回复")
     selector.send_emoji_message.assert_not_awaited()
 

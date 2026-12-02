@@ -114,19 +114,18 @@ class TestDiscoveryFields:
     def test_help_present(self):
         assert str(_load_metadata()["help"]).strip(), "help 必须是非空字符串（指令帮助）"
 
-    def test_pages_have_name_and_title(self):
-        pages = _load_metadata().get("pages")
-        assert isinstance(pages, list) and pages, "pages 必须是非空列表"
-        for page in pages:
-            assert isinstance(page, dict), f"pages 元素必须是映射: {page!r}"
-            assert str(page.get("name", "")).strip(), f"page 缺少非空 name: {page!r}"
-            assert str(page.get("title", "")).strip(), f"page 缺少非空 title: {page!r}"
+    def test_views_have_name_and_title(self):
+        views = _load_metadata().get("views")
+        assert isinstance(views, list) and views, "views 必须是非空列表"
+        for view in views:
+            assert isinstance(view, dict), f"views 元素必须是映射: {view!r}"
+            assert str(view.get("name", "")).strip(), f"view 缺少非空 name: {view!r}"
+            assert str(view.get("title", "")).strip(), f"view 缺少非空 title: {view!r}"
 
-    def test_page_names_have_corresponding_directories(self):
-        pages_dir = REPO_ROOT / "pages"
-        if not pages_dir.is_dir():
-            return
-        for page in _load_metadata().get("pages", []):
-            page_dir = pages_dir / page["name"]
-            assert page_dir.is_dir(), f"pages 元数据声明的页面目录不存在: {page_dir}"
-            assert (page_dir / "index.html").is_file(), f"页面缺少 index.html: {page_dir}"
+    def test_view_names_have_corresponding_directories(self):
+        views_dir = REPO_ROOT / "views"
+        assert views_dir.is_dir(), f"views 目录不存在: {views_dir}"
+        for view in _load_metadata().get("views", []):
+            view_dir = views_dir / view["name"]
+            assert view_dir.is_dir(), f"views 元数据声明的视图目录不存在: {view_dir}"
+            assert (view_dir / "index.html").is_file(), f"视图缺少 index.html: {view_dir}"

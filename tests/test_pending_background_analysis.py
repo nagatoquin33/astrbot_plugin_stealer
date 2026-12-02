@@ -141,8 +141,8 @@ async def test_queue_worker_owned_by_existing_scheduler(review):
 async def test_approval_api_accepts_multiple_jobs_without_calling_model(review, monkeypatch):
     import astrbot_plugin_stealer.api.pending as module
     ids = [await collect(review, 'first'), await collect(review, 'second', 'blue')]
-    monkeypatch.setattr(module, 'request', SimpleNamespace(get_json=AsyncMock(return_value={'ids': ids})))
-    monkeypatch.setattr(module, 'jsonify', lambda result: result)
+    monkeypatch.setattr(module, 'request', SimpleNamespace(json=AsyncMock(return_value={'ids': ids})))
+    monkeypatch.setattr(module, 'json_response', lambda result, status_code=200: result if status_code == 200 else (result, status_code))
     response = await asyncio.wait_for(review.api.handle_pending_approve(), .5)
     assert response == {'success': True, 'approved': 2, 'queued': 2, 'errors': []}
     assert review.db.pending_analysis_stats() == {'queued': 2}
@@ -179,7 +179,7 @@ async def test_pending_capacity_is_enforced_at_commit(review, monkeypatch):
     assert (await review.processor.process_image(None, str(path), is_temp=True, to_pending=True))[0] is False
     assert review.db.count_pending() == 1 and path.exists()
     import astrbot_plugin_stealer.api.pending as module
-    monkeypatch.setattr(module, 'jsonify', lambda result: result)
+    monkeypatch.setattr(module, 'json_response', lambda result, status_code=200: result if status_code == 200 else (result, status_code))
     stats = (await review.api.handle_pending_stats())['stats']
     assert (stats['pending'], stats['capacity'], stats['paused']) == (1, 1, True)
 

@@ -235,7 +235,7 @@
     "description": "TypeSafe API Key",
     "type": "string",
     "default": "",
-    "hint": "在 console.typesafe.ai 创建。同时勾选“用模型理解对话语境”和“启用 JEV 选图”后使用；留空时回退传统 LLM。",
+    "hint": "在 console.typesafe.ai 创建。留空时若 AstrBot 已在「模型提供商 → 判断」配置判断模型（System One / OpenAI Decisions），将自动复用框架判断模型；均未配置时回退传统 LLM。",
     "condition": {
       "enable_jev": true
     }

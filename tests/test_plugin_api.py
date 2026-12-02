@@ -57,7 +57,7 @@ class TestCategoryUpdateSafety:
     @staticmethod
     def _api(monkeypatch, payload):
         class FakeRequest:
-            async def get_json(self):
+            async def json(self, default=None):
                 return payload
 
         config = types.SimpleNamespace(
@@ -74,7 +74,7 @@ class TestCategoryUpdateSafety:
 
         plugin = types.SimpleNamespace(plugin_config=config, update_config=update)
         monkeypatch.setattr(taxonomy_module, "request", FakeRequest())
-        monkeypatch.setattr(taxonomy_module, "jsonify", lambda value: value)
+        monkeypatch.setattr(taxonomy_module, "json_response", lambda value, status_code=200: value if status_code == 200 else (value, status_code))
         return PluginAPI(plugin), updates
 
     @pytest.mark.asyncio

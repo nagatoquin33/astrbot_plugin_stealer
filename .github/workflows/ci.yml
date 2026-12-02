@@ -55,8 +55,8 @@ jobs:
 
       - name: Check dashboard JavaScript
         run: |
-          node --check pages/dashboard/app.js
-          node --check pages/dashboard/template.js
+          node --check views/dashboard/app.js
+          node --check views/dashboard/template.js
 
       - name: Build package smoke test
         if: matrix.python-version == '3.12'

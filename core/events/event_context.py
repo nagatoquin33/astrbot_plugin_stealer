@@ -62,9 +62,9 @@ def get_event_session_key(event: Any | None, *, default: str = "global") -> str:
 
 
 def unwrap_event(event: Any) -> Any:
-    """从 AstrBot v4.26+ 的工具上下文中取出真实消息事件。"""
+    """从 AstrBot 的工具上下文中取出真实消息事件。"""
     try:
-        from astrbot.core.agent.run_context import ContextWrapper
+        from astrbot.api.agents import ContextWrapper
     except ImportError:
         return event
     if isinstance(event, ContextWrapper):

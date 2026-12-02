@@ -3,9 +3,8 @@
 import os
 from pathlib import Path
 
-from quart import jsonify, request
-
 from astrbot.api import logger
+from astrbot.api.web import json_response, request
 
 from ..core.util.safe_io import storage_write
 from ..core.db.index_manager import delete_index_paths
@@ -16,10 +15,10 @@ class MaintenanceRoutes:
 
     async def handle_scope_repair(self):
         try:
-            data = await request.get_json() or {}
+            data = await request.json(default={}) or {}
             origin_target = str(data.get("origin_target", "") or "").strip()
             if not origin_target:
-                return jsonify({"success": False, "error": "缺少 origin_target"})
+                return json_response({"success": False, "error": "缺少 origin_target"})
 
             hashes_raw = data.get("hashes", [])
             hashes = {str(h).strip() for h in hashes_raw if str(h).strip()}
@@ -44,22 +43,22 @@ class MaintenanceRoutes:
                 if await self._update_index_path(path, updates):
                     updated += 1
 
-            return jsonify({"success": True, "count": updated, "skipped": skipped})
+            return json_response({"success": True, "count": updated, "skipped": skipped})
         except Exception as e:
             logger.error(f"作用域来源修复失败: {e}", exc_info=True)
-            return jsonify({"success": False, "error": str(e)})
+            return json_response({"success": False, "error": str(e)})
 
     async def handle_storage_scan(self):
         try:
-            return jsonify(self._build_storage_report())
+            return json_response(self._build_storage_report())
         except Exception as e:
             logger.error(f"存储扫描失败: {e}", exc_info=True)
-            return jsonify({"success": False, "error": str(e)})
+            return json_response({"success": False, "error": str(e)})
 
     @storage_write
     async def handle_storage_cleanup(self):
         try:
-            data = await request.get_json() or {}
+            data = await request.json(default={}) or {}
             report = self._build_storage_report(include_items=True)
             sections_raw = data.get("sections")
             if isinstance(sections_raw, list):
@@ -118,7 +117,7 @@ class MaintenanceRoutes:
                     report.get(key, {}).get("items", [])
                 )
 
-            return jsonify(
+            return json_response(
                 {
                     "success": True,
                     "removed": removed,
@@ -127,7 +126,7 @@ class MaintenanceRoutes:
             )
         except Exception as e:
             logger.error(f"存储清理失败: {e}", exc_info=True)
-            return jsonify({"success": False, "error": str(e)})
+            return json_response({"success": False, "error": str(e)})
 
     # ── VLM Analyze ───────────────────────────────────────────
 
@@ -136,9 +135,9 @@ class MaintenanceRoutes:
         try:
             proc = getattr(self.plugin, "image_processor_service", None)
             if not proc:
-                return jsonify({"success": False, "error": "图片处理服务不可用"})
+                return json_response({"success": False, "error": "图片处理服务不可用"})
 
-            data = await request.get_json() or {}
+            data = await request.json(default={}) or {}
             img_hash = (data.get("hash", "") or "").strip()
             img_base64 = (data.get("base64", "") or "").strip()
 
@@ -157,7 +156,7 @@ class MaintenanceRoutes:
 
                 file_content = self._decode_base64_payload(img_base64)
                 if file_content is None:
-                    return jsonify({"success": False, "error": "图片数据无效"})
+                    return json_response({"success": False, "error": "图片数据无效"})
                 ext = ".png"
                 if img_base64.startswith("data:image/jpeg") or img_base64.startswith("data:image/jpg"):
                     ext = ".jpg"
@@ -173,14 +172,14 @@ class MaintenanceRoutes:
                 tmp_file_to_cleanup = file_path
 
             if not file_path:
-                return jsonify({"success": False, "error": "缺少 hash 或 base64 图片数据"})
+                return json_response({"success": False, "error": "缺少 hash 或 base64 图片数据"})
 
             result = await analyze_library_image(proc, file_path, list(self._cfg.categories or []))
             result["description"] = result.pop("desc")
-            return jsonify({"success": True, **result})
+            return json_response({"success": True, **result})
         except Exception as e:
             logger.error(f"VLM分析失败: {e}", exc_info=True)
-            return jsonify({"success": False, "error": f"分析失败: {e}"})
+            return json_response({"success": False, "error": f"分析失败: {e}"})
         finally:
             if tmp_file_to_cleanup:
                 try:

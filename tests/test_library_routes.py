@@ -28,12 +28,12 @@ def api(tmp_path, monkeypatch):
         pytest.fail("分页和图片预览不应读取全库快照")
 
     monkeypatch.setattr(db, "get_index_cache_readonly", reject_snapshot)
-    monkeypatch.setattr(library_routes, "jsonify", lambda data: data)
+    monkeypatch.setattr(library_routes, "json_response", lambda data, status_code=200: data if status_code == 200 else (data, status_code))
     return PluginAPI(SimpleNamespace(db_service=db, plugin_config=config, base_dir=tmp_path))
 
 
 def set_query(monkeypatch, **values):
-    monkeypatch.setattr(library_routes, "request", SimpleNamespace(args=MultiDict(values)))
+    monkeypatch.setattr(library_routes, "request", SimpleNamespace(query=MultiDict(values)))
 
 
 @pytest.mark.asyncio
@@ -109,9 +109,9 @@ async def test_batch_mutation_reads_only_selected_hashes(api, monkeypatch, opera
     before = api._db.get_emoji(str(paths[2]))
     api._cfg.get_characters = lambda: ["alice"]
     monkeypatch.setattr(image_mutations, "request", SimpleNamespace(
-        get_json=AsyncMock(return_value={"hashes": ["selected"], **extra}),
+        json=AsyncMock(return_value={"hashes": ["selected"], **extra}),
     ))
-    monkeypatch.setattr(image_mutations, "jsonify", lambda data: data)
+    monkeypatch.setattr(image_mutations, "json_response", lambda data, status_code=200: data if status_code == 200 else (data, status_code))
     response = await getattr(api, "handle_batch_" + operation)()
     assert response["success"] and response["count"] == 2
     assert api._db.get_emoji(str(paths[2])) == before

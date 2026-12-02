@@ -32,8 +32,8 @@ def flow(tmp_path):
 
 
 def payload(monkeypatch, module, data):
-    monkeypatch.setattr(module, "request", SimpleNamespace(get_json=AsyncMock(return_value=data)))
-    monkeypatch.setattr(module, "jsonify", lambda result: result)
+    monkeypatch.setattr(module, "request", SimpleNamespace(json=AsyncMock(return_value=data)))
+    monkeypatch.setattr(module, "json_response", lambda result, status_code=200: result if status_code == 200 else (result, status_code))
 
 
 def test_unknown_config_key_is_rejected_without_partial_update(flow):

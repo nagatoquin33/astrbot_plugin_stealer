@@ -3,13 +3,13 @@
 import asyncio
 from collections import deque
 import hashlib
+import inspect
 import uuid
 from pathlib import Path
 from typing import Any
 
-from quart import jsonify, request
-
 from astrbot.api import logger
+from astrbot.api.web import json_response, request
 
 from ..core.db.index_manager import delete_index_paths, refresh_search_entries
 from ..core.processing.library_analysis import (
@@ -25,35 +25,42 @@ from ..core.util.safe_io import protect_file, safe_remove_file
 class ImageMutationRoutes:
     # ── Upload / Update / Delete ──────────────────────────────
 
+    @staticmethod
+    async def _read_upload_bytes(upload: Any) -> bytes:
+        content = upload.read()
+        if inspect.isawaitable(content):
+            content = await content
+        return content
+
     async def handle_upload_image(self):
         try:
-            files = await request.files
-            form = await request.form
+            files = await request.files()
+            form = await request.form()
             file_content = None
             filename = "upload.png"
             metadata_source: dict[str, Any] = {}
 
             if "file" in files:
                 f = files["file"]
-                file_content = f.read()
+                file_content = await self._read_upload_bytes(f)
                 filename = f.filename or "upload.png"
                 metadata_source = dict(form)
             else:
-                data = await request.get_json() or {}
+                data = await request.json(default={}) or {}
                 b64 = data.get("base64", "")
                 if not b64:
-                    return jsonify({"success": False, "error": "没有上传文件"})
+                    return json_response({"success": False, "error": "没有上传文件"})
                 file_content = self._decode_base64_payload(b64)
                 if file_content is None:
-                    return jsonify({"success": False, "error": "图片数据无效"})
+                    return json_response({"success": False, "error": "图片数据无效"})
                 filename = data.get("filename", "upload.png")
                 metadata_source = data
 
             ext = Path(filename).suffix.lower()
             if not self._is_allowed_ext(ext):
-                return jsonify({"success": False, "error": f"不支持的文件类型: {ext}"})
+                return json_response({"success": False, "error": f"不支持的文件类型: {ext}"})
             if not file_content:
-                return jsonify({"success": False, "error": "文件内容为空"})
+                return json_response({"success": False, "error": "文件内容为空"})
 
             metadata = self._parse_upload_metadata(metadata_source)
             image = await self._persist_image(
@@ -71,23 +78,23 @@ class ImageMutationRoutes:
             )
             if not self._db:
                 logger.warning("[PluginAPI] DB 不可用，无法上传图片")
-                return jsonify({"success": False, "error": "db_service unavailable"}), 503
+                return json_response({"success": False, "error": "db_service unavailable"}, status_code=503)
             response = {"success": True, "image": image, "hash": image["hash"]}
             # 去重结果供前端提示：完全重复已跳过，视觉相似仍已入库。
             for flag in ("duplicate", "similar"):
                 if image.get(flag):
                     response[flag] = True
-            return jsonify(response)
+            return json_response(response)
         except Exception as e:
             logger.error(f"上传图片失败: {e}", exc_info=True)
-            return jsonify({"success": False, "error": str(e)})
+            return json_response({"success": False, "error": str(e)})
 
     async def handle_update_image(self):
         try:
-            data = await request.get_json() or {}
+            data = await request.json(default={}) or {}
             img_hash = data.get("hash")
             if not img_hash:
-                return jsonify({"success": False, "error": "缺少 hash"})
+                return json_response({"success": False, "error": "缺少 hash"})
 
             new_cat = data.get("category")
             new_tags = data.get("tags")
@@ -100,7 +107,7 @@ class ImageMutationRoutes:
             new_favorite = data.get("is_favorite")
             found = self._find_index_entry_by_hash(str(img_hash))
             if not found:
-                return jsonify({"success": False, "error": "Image not found"})
+                return json_response({"success": False, "error": "Image not found"})
             target, meta = found
 
             updates: dict[str, Any] = {}
@@ -118,7 +125,7 @@ class ImageMutationRoutes:
                 updates["character"] = self._normalize_character_key(str(new_character or ""))
             if new_scope:
                 if new_scope == "local" and not str(meta.get("origin_target", "")).strip():
-                    return jsonify({"success": False, "error": "Origin target missing"})
+                    return json_response({"success": False, "error": "Origin target missing"})
                 updates["scope_mode"] = new_scope
             if new_favorite is not None:
                 updates["is_favorite"] = 1 if new_favorite else 0
@@ -126,7 +133,7 @@ class ImageMutationRoutes:
             if new_cat and new_cat != meta.get("category"):
                 old_path = Path(target)
                 if not old_path.exists():
-                    return jsonify({"success": False, "error": "Source file not found"})
+                    return json_response({"success": False, "error": "Source file not found"})
                 target_dir = self._cfg.ensure_category_dir(new_cat)
                 new_path = self._unique_path(target_dir, old_path.name)
                 await self._move_image_file(target, str(new_path), new_cat, updates)
@@ -136,18 +143,18 @@ class ImageMutationRoutes:
                         allowed = [*self._cfg.categories, str(meta.get("category") or "")]
                         validate_emotion_labels(updates["emotions"], allowed)
                     if not await self._update_index_path(target, updates):
-                        return jsonify({"success": False, "error": "Update index failed"})
-            return jsonify({"success": True})
+                        return json_response({"success": False, "error": "Update index failed"})
+            return json_response({"success": True})
         except Exception as e:
             logger.error(f"更新图片失败: {e}", exc_info=True)
-            return jsonify({"success": False, "error": str(e)})
+            return json_response({"success": False, "error": str(e)})
 
     async def handle_delete_image(self):
         try:
-            data = await request.get_json() or {}
+            data = await request.json(default={}) or {}
             img_hash = (data.get("hash", "") or "").strip()
             if not img_hash:
-                return jsonify({"success": False, "error": "缺少 hash"})
+                return json_response({"success": False, "error": "缺少 hash"})
             blacklist = data.get("blacklist", False)
 
             index = self._get_index()
@@ -158,7 +165,7 @@ class ImageMutationRoutes:
 
             if removed:
                 if blacklist and not await self._add_blacklist_hash(img_hash):
-                    return jsonify({"success": False, "error": "write blacklist failed"})
+                    return json_response({"success": False, "error": "write blacklist failed"})
                 deleted_paths: list[str] = []
                 for target in removed:
                     try:
@@ -167,24 +174,24 @@ class ImageMutationRoutes:
                     except Exception as e:
                         logger.warning(f"删除文件失败: {e}")
                 if not deleted_paths:
-                    return jsonify({"success": False, "error": "delete file failed"})
+                    return json_response({"success": False, "error": "delete file failed"})
                 await delete_index_paths(self.plugin, deleted_paths)
                 if hasattr(self.plugin, "image_processor_service"):
                     self.plugin.image_processor_service.invalidate_cache(img_hash)
-                return jsonify({"success": True, "count": len(deleted_paths)})
-            return jsonify({"success": False, "error": "图片未找到"})
+                return json_response({"success": True, "count": len(deleted_paths)})
+            return json_response({"success": False, "error": "图片未找到"})
         except Exception as e:
             logger.error(f"删除图片失败: {e}", exc_info=True)
-            return jsonify({"success": False, "error": str(e)})
+            return json_response({"success": False, "error": str(e)})
 
     # ── Batch operations ──────────────────────────────────────
 
     async def handle_batch_delete(self):
         try:
-            data = await request.get_json() or {}
+            data = await request.json(default={}) or {}
             hashes = set(data.get("hashes", []))
             if not hashes:
-                return jsonify({"success": True, "count": 0})
+                return json_response({"success": True, "count": 0})
             index = await asyncio.to_thread(self._db.get_entries_by_hashes, list(hashes))
             removed_paths = list(index)
             deleted_paths: list[str] = []
@@ -196,18 +203,18 @@ class ImageMutationRoutes:
                     logger.warning(f"删除文件失败 {p}: {e}")
             if deleted_paths:
                 await delete_index_paths(self.plugin, deleted_paths)
-            return jsonify({"success": True, "count": len(deleted_paths)})
+            return json_response({"success": True, "count": len(deleted_paths)})
         except Exception as e:
             logger.error(f"批量删除失败: {e}", exc_info=True)
-            return jsonify({"success": False, "error": str(e)})
+            return json_response({"success": False, "error": str(e)})
 
     async def handle_batch_move(self):
         try:
-            data = await request.get_json() or {}
+            data = await request.json(default={}) or {}
             hashes = set(data.get("hashes", []))
             target_cat = data.get("category")
             if not hashes or not target_cat:
-                return jsonify({"success": False, "error": "缺少参数"})
+                return json_response({"success": False, "error": "缺少参数"})
             moved_count = 0
 
             target_dir = self._cfg.ensure_category_dir(target_cat)
@@ -221,20 +228,20 @@ class ImageMutationRoutes:
                 new = self._unique_path(target_dir, old.name)
                 await self._move_image_file(p, str(new), target_cat)
                 moved_count += 1
-            return jsonify({"success": True, "count": moved_count})
+            return json_response({"success": True, "count": moved_count})
         except Exception as e:
             logger.error(f"批量移动失败: {e}", exc_info=True)
-            return jsonify({"success": False, "error": str(e)})
+            return json_response({"success": False, "error": str(e)})
 
     async def handle_batch_character(self):
         try:
-            data = await request.get_json() or {}
+            data = await request.json(default={}) or {}
             hashes = set(data.get("hashes", []))
             character = self._normalize_character_key(str(data.get("character", "") or ""))
             if not hashes:
-                return jsonify({"success": False, "error": "缺少 hashes"})
+                return json_response({"success": False, "error": "缺少 hashes"})
             if character and character not in set(self._cfg.get_characters()):
-                return jsonify({"success": False, "error": f"角色无效: {character}"})
+                return json_response({"success": False, "error": f"角色无效: {character}"})
             updated = 0
             index = await asyncio.to_thread(self._db.get_entries_by_hashes, list(hashes))
             for path, meta in index.items():
@@ -242,18 +249,18 @@ class ImageMutationRoutes:
                     continue
                 if await self._update_index_path(path, {"character": character}):
                     updated += 1
-            return jsonify({"success": True, "count": updated})
+            return json_response({"success": True, "count": updated})
         except Exception as e:
             logger.error(f"批量分配角色失败: {e}", exc_info=True)
-            return jsonify({"success": False, "error": str(e)})
+            return json_response({"success": False, "error": str(e)})
 
     async def handle_batch_scope(self):
         try:
-            data = await request.get_json() or {}
+            data = await request.json(default={}) or {}
             hashes = set(data.get("hashes", []))
             scope = self._norm_scope(data.get("scope_mode"))
             if not hashes or not scope:
-                return jsonify({"success": False, "error": "缺少参数"})
+                return json_response({"success": False, "error": "缺少参数"})
             updated = 0
             skipped = 0
 
@@ -264,35 +271,35 @@ class ImageMutationRoutes:
                     continue
                 if await self._update_index_path(p, {"scope_mode": scope}):
                     updated += 1
-            return jsonify({"success": True, "count": updated, "skipped": skipped})
+            return json_response({"success": True, "count": updated, "skipped": skipped})
         except Exception as e:
             logger.error(f"批量作用域更新失败: {e}", exc_info=True)
-            return jsonify({"success": False, "error": str(e)})
+            return json_response({"success": False, "error": str(e)})
 
     async def handle_batch_favorite(self):
         try:
-            data = await request.get_json() or {}
+            data = await request.json(default={}) or {}
             hashes = set(data.get("hashes", []))
             favorite = str(data.get("favorite", "true")).lower() != "false"
             if not hashes:
-                return jsonify({"success": True, "count": 0})
+                return json_response({"success": True, "count": 0})
             updated = 0
 
             index = await asyncio.to_thread(self._db.get_entries_by_hashes, list(hashes))
             for p, m in index.items():
                 if await self._update_index_path(p, {"is_favorite": 1 if favorite else 0}):
                     updated += 1
-            return jsonify({"success": True, "count": updated})
+            return json_response({"success": True, "count": updated})
         except Exception as e:
             logger.error(f"批量收藏失败: {e}", exc_info=True)
-            return jsonify({"success": False, "error": str(e)})
+            return json_response({"success": False, "error": str(e)})
 
     async def handle_batch_upload(self):
         try:
             self._prune_batch_upload_tasks()
             files_data = []
             try:
-                data = await request.get_json()
+                data = await request.json(default=None)
             except Exception:
                 data = None
             if data and "_files" in data:
@@ -315,17 +322,17 @@ class ImageMutationRoutes:
                 auto_analyze = str(data.get("auto_analyze", "false")).lower() == "true"
                 character = self._normalize_character_key(str(data.get("character", "") or ""))
             else:
-                files = await request.files
-                form = await request.form
+                files = await request.files()
+                form = await request.form()
                 category = form.get("category", "").strip()
                 auto_analyze = form.get("auto_analyze", "false").lower() == "true"
                 character = self._normalize_character_key(str(form.get("character", "") or ""))
-                for field_name in files:
+                for field_name in files.keys():
                     f = files[field_name]
                     ext = Path(f.filename or "upload.png").suffix.lower()
                     if not self._is_allowed_ext(ext):
                         continue
-                    content = f.read()
+                    content = await self._read_upload_bytes(f)
                     if content:
                         files_data.append(
                             {
@@ -337,13 +344,13 @@ class ImageMutationRoutes:
                         )
 
             if not files_data:
-                return jsonify({"success": False, "error": "没有上传有效的图片文件"})
+                return json_response({"success": False, "error": "没有上传有效的图片文件"})
 
             fallback = category or (
                 self._get_category_keys()[0] if self._get_category_keys() else None
             )
             if not fallback:
-                return jsonify({"success": False, "error": "未配置任何分类"})
+                return json_response({"success": False, "error": "未配置任何分类"})
 
             task_id = str(uuid.uuid4())
             now = self._task_now()
@@ -365,10 +372,10 @@ class ImageMutationRoutes:
             if scheduled is None:
                 self.batch_upload_tasks.pop(task_id, None)
                 raise RuntimeError("插件已停止，无法创建批量上传任务")
-            return jsonify({"success": True, "task_id": task_id, "total": len(files_data)})
+            return json_response({"success": True, "task_id": task_id, "total": len(files_data)})
         except Exception as e:
             logger.error(f"批量上传失败: {e}", exc_info=True)
-            return jsonify({"success": False, "error": str(e)})
+            return json_response({"success": False, "error": str(e)})
 
     async def _process_batch(
         self, task_id: str, files_data: list[dict], category: str, auto_analyze: bool, fallback: str, character: str = ""
@@ -569,13 +576,13 @@ class ImageMutationRoutes:
 
     async def handle_batch_upload_status(self):
         self._prune_batch_upload_tasks()
-        task_id = request.args.get("task_id", "").strip()
+        task_id = request.query.get("task_id", "").strip()
         if not task_id:
-            return jsonify({"success": False, "error": "无效的任务ID"})
+            return json_response({"success": False, "error": "无效的任务ID"})
         task = self.batch_upload_tasks.get(task_id)
         if not task:
-            return jsonify({"success": False, "error": "任务不存在或已过期"})
-        return jsonify(
+            return json_response({"success": False, "error": "任务不存在或已过期"})
+        return json_response(
             {
                 "success": True,
                 "task_id": task_id,

@@ -180,28 +180,20 @@ async def test_upload_route_reports_duplicate_and_similar(tmp_path, monkeypatch)
         def __init__(self, payload):
             self._payload = payload
 
-        @property
-        def files(self):
-            async def _empty():
-                return {}
+        async def files(self):
+            return {}
 
-            return _empty()
+        async def form(self):
+            return {}
 
-        @property
-        def form(self):
-            async def _empty():
-                return {}
-
-            return _empty()
-
-        async def get_json(self):
+        async def json(self, default=None):
             return self._payload
 
     def _install(payload):
         monkeypatch.setattr(
             image_mutations, "request", _UploadRequest(payload)
         )
-        monkeypatch.setattr(image_mutations, "jsonify", lambda result: result)
+        monkeypatch.setattr(image_mutations, "json_response", lambda result, status_code=200: result if status_code == 200 else (result, status_code))
 
     exact = _meme_bytes("PNG")
     _install(

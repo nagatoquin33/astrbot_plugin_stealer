@@ -11,7 +11,7 @@ def test_batch_reanalysis_controller():
     node = shutil.which("node")
     if not node:
         pytest.skip("需要 Node.js 执行前端模块")
-    module = Path(__file__).resolve().parents[2] / "pages/dashboard/batch_reanalysis.js"
+    module = Path(__file__).resolve().parents[2] / "views/dashboard/batch_reanalysis.js"
     script = r"""
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
@@ -194,7 +194,7 @@ controller.dispose();
 assert.equal(timers.size, 0);
 console.log('controller passed');
 """
-    source_module = Path(__file__).resolve().parents[2] / "pages/dashboard/source_actions.js"
+    source_module = Path(__file__).resolve().parents[2] / "views/dashboard/source_actions.js"
     result = subprocess.run([node, "--input-type=module", "-e", script, str(module), str(source_module)],
                             capture_output=True, text=True, encoding="utf-8")
     assert result.returncode == 0, result.stdout + result.stderr

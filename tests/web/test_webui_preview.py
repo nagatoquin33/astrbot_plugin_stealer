@@ -38,7 +38,7 @@ async def test_index_injects_bridge_and_i18n():
         resp = await client.get("/")
         assert resp.status == 200
         html = await resp.text()
-        assert "window.AstrBotPluginPage" not in html  # 桥接走外链脚本而非内联
+        assert "window.AstrBotPluginView" not in html  # 桥接走外链脚本而非内联
         assert '<script src="/mock/bridge.js"></script>' in html
         assert "__STEALER_I18N__" in html
         assert '"zh-CN"' in html and '"en-US"' in html
@@ -182,7 +182,7 @@ const bridge = {
 const context = {
   Vue: {createApp(value) { options = value; return {mount(){}}; }, ref, reactive: x => x,
         computed: fn => ({get value(){return fn();}}), onMounted(){}, onUnmounted(){}, nextTick(){}},
-  window: {AstrBotPluginPage:bridge}, document:{querySelectorAll:()=>[]},
+  window: {AstrBotPluginView:bridge}, document:{querySelectorAll:()=>[]},
   TEMPLATE:'', EMOTION_LABELS_TEMPLATE:'', ImagePreviewClient:class {},
   createSourceActions:()=>({}), createBatchReanalysis:()=>({}),
   URLSearchParams, FormData, console, setTimeout, clearTimeout,
@@ -416,7 +416,7 @@ const sandbox = {
     },
     window: {
         location: { search: '', pathname: '/', origin: 'http://127.0.0.1:8091' },
-        AstrBotPluginPage: {
+        AstrBotPluginView: {
             apiGet: async (endpoint, params) => {
                 requests.push({ endpoint, method: 'GET', params: params ? { ...params } : null });
                 if (endpoint === 'images/reanalyze/missing') {

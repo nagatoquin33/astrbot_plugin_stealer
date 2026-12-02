@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-02
+
+### changed
+- 全面升级适配 AstrBot v4.30.0，最低框架版本要求调整为 `>=4.30.0`。
+- WebUI 管理面板迁移至 AstrBot 4.30 Views 规范：清单字段由 `pages` 改为 `views`（`target: plugin_page`），前端目录由 `pages/dashboard` 迁至 `views/dashboard`，桥接对象改用 `window.AstrBotPluginView`。
+- 插件 Web API（全部 8 个路由模块）完全迁离 Quart，统一使用 `astrbot.api.web`（FastAPI/Starlette 异步请求与响应接口）；测试与开发依赖同步移除 `quart`，改为 `fastapi`、`httpx` 与 `python-multipart`。
+- 人格解析直接接入 AstrBot 4.30 `PersonaManager.resolve_selected_persona(umo=..., platform_name=...)` 三元组接口，会话读取切换至 `context.conversations`，`ContextWrapper` 改为从公开接口 `astrbot.api.agents` 导入。
+
+### added
+- 情绪决策选择器（JEV）在留空独立 `typesafe_api_key` 时，原生接入 AstrBot 4.30 判断模型服务 `context.decision.choose(...)`；填写独立 Key 时继续保留直连兼容模式。
+
 ## [3.2.5] - 2026-11-28
 
 ### fixed

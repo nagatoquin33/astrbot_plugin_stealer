@@ -3,9 +3,8 @@
 import inspect
 from typing import Any
 
-from quart import jsonify, request
-
 from astrbot.api import logger
+from astrbot.api.web import json_response, request
 
 
 class PreferenceRoutes:
@@ -106,14 +105,10 @@ class PreferenceRoutes:
         """WebUI 主题、视图和侧栏偏好：KV 持久化。"""
         if request.method == "GET":
             prefs = await self._load_dashboard_prefs()
-            return jsonify({"success": True, **prefs})
+            return json_response({"success": True, **prefs})
 
-        payload = {}
-        try:
-            payload = await request.get_json() or {}
-        except Exception:
-            payload = {}
+        payload = await request.json(default={})
         if not isinstance(payload, dict):
             payload = {}
         current = await self._update_dashboard_prefs(payload)
-        return jsonify({"success": True, **current})
+        return json_response({"success": True, **current})

@@ -3,9 +3,8 @@
 import asyncio
 from typing import Any
 
-from quart import jsonify, request
-
 from astrbot.api import logger
+from astrbot.api.web import json_response, request
 
 from ..core.util.blacklist import add_blacklist_hash
 from ..core.processing.pending_promotion import promote_pending
@@ -27,7 +26,7 @@ class PendingRoutes:
         try:
             db = self._db
             if not db or not hasattr(db, "get_pending_paginated"):
-                return jsonify(
+                return json_response(
                     {
                         "success": True,
                         "images": [],
@@ -37,10 +36,10 @@ class PendingRoutes:
                     }
                 )
 
-            page = request.args.get("page", 1, type=int)
-            page_size = request.args.get("size", 50, type=int)
-            category = request.args.get("category", None)
-            search = str(request.args.get("q", "")).strip().lower()
+            page = request.query.get("page", 1, type=int)
+            page_size = request.query.get("size", 50, type=int)
+            category = request.query.get("category", None)
+            search = str(request.query.get("q", "")).strip().lower()
 
             raw, total, cat_counts = db.get_pending_paginated(
                 page=max(1, page),
@@ -49,7 +48,7 @@ class PendingRoutes:
                 search_query=search if search else None,
             )
             images = [item for item in (self._build_pending_item(r) for r in raw) if item]
-            return jsonify(
+            return json_response(
                 {
                     "success": True,
                     "images": images,
@@ -60,7 +59,7 @@ class PendingRoutes:
             )
         except Exception as e:
             logger.error(f"列出待审核失败: {e}", exc_info=True)
-            return jsonify({"success": False, "error": str(e)})
+            return json_response({"success": False, "error": str(e)})
 
     async def handle_pending_stats(self):
         """GET /pending/stats —— 供审核区顶部进度条。"""
@@ -69,7 +68,7 @@ class PendingRoutes:
             pending = db.count_pending() if db and hasattr(db, "count_pending") else 0
             capacity = self.plugin.plugin_config.steal_pool_capacity
             states = db.pending_analysis_stats() if db and hasattr(db, 'pending_analysis_stats') else {}
-            return jsonify(
+            return json_response(
                 {
                     "success": True,
                     "stats": {
@@ -84,7 +83,7 @@ class PendingRoutes:
             )
         except Exception as e:
             logger.error(f"待审核统计失败: {e}", exc_info=True)
-            return jsonify({"success": False, "error": str(e)})
+            return json_response({"success": False, "error": str(e)})
 
     async def _resolve_pending_ids(self, data: dict[str, Any]) -> list[int]:
         """支持 {id} 或 {ids:[...]} 两种入参，返回去重后的 int id 列表。"""
@@ -114,14 +113,14 @@ class PendingRoutes:
     async def handle_pending_approve(self):
         """POST /pending/approve —— 批量通过 {id} 或 {ids:[]}。"""
         try:
-            data = await request.get_json() or {}
+            data = await request.json(default={}) or {}
             ids = await self._resolve_pending_ids(data)
             if not ids:
-                return jsonify({"success": False, "error": "缺少 id/ids"})
+                return json_response({"success": False, "error": "缺少 id/ids"})
 
             db = self._db
             if not db:
-                return jsonify({"success": False, "error": "db 不可用"})
+                return json_response({"success": False, "error": "db 不可用"})
 
             approved = 0
             queued = 0
@@ -134,7 +133,7 @@ class PendingRoutes:
                 elif msg and msg not in ("pending not found", 'already queued'):
                     errors.append(f"id={pending_id}: {msg}")
 
-            return jsonify(
+            return json_response(
                 {
                     "success": approved > 0,
                     "approved": approved,
@@ -144,20 +143,20 @@ class PendingRoutes:
             )
         except Exception as e:
             logger.error(f"审核通过失败: {e}", exc_info=True)
-            return jsonify({"success": False, "error": str(e)})
+            return json_response({"success": False, "error": str(e)})
 
     async def handle_pending_reject(self):
         """POST /pending/reject —— 批量拒绝 {id} 或 {ids:[...], blacklist?:bool}。"""
         try:
-            data = await request.get_json() or {}
+            data = await request.json(default={}) or {}
             ids = await self._resolve_pending_ids(data)
             if not ids:
-                return jsonify({"success": False, "error": "缺少 id/ids"})
+                return json_response({"success": False, "error": "缺少 id/ids"})
             blacklist = bool(data.get("blacklist", False))
 
             db = self._db
             if not db:
-                return jsonify({"success": False, "error": "db 不可用"})
+                return json_response({"success": False, "error": "db 不可用"})
 
             removed_rows = db.delete_pending_batch(ids)
             deleted = 0
@@ -176,27 +175,27 @@ class PendingRoutes:
                         blacklisted += 1
                     else:
                         logger.warning(f"拉黑失败 {h}")
-            return jsonify(
+            return json_response(
                 {"success": True, "deleted": deleted, "blacklisted": blacklisted}
             )
         except Exception as e:
             logger.error(f"审核拒绝失败: {e}", exc_info=True)
-            return jsonify({"success": False, "error": str(e)})
+            return json_response({"success": False, "error": str(e)})
 
     async def handle_pending_update(self):
         """POST /pending/update —— 修改一条 pending 的元数据（分类/描述/标签/场景/作用域）。"""
         try:
-            data = await request.get_json() or {}
+            data = await request.json(default={}) or {}
             try:
                 pending_id = int(data.get("id") or 0)
             except (TypeError, ValueError):
                 pending_id = 0
             if pending_id <= 0:
-                return jsonify({"success": False, "error": "缺少 id"})
+                return json_response({"success": False, "error": "缺少 id"})
 
             db = self._db
             if not db or not hasattr(db, "update_pending"):
-                return jsonify({"success": False, "error": "db 不可用"})
+                return json_response({"success": False, "error": "db 不可用"})
 
             # 字段白名单 + 类型归一化（与 update_pending 内部白名单一致）
             fields: dict[str, Any] = {}
@@ -205,7 +204,7 @@ class PendingRoutes:
                 if category and category in (self._cfg.categories or []):
                     fields["category"] = category
                 elif category:
-                    return jsonify(
+                    return json_response(
                         {"success": False, "error": f"分类无效: {category!r}"}
                     )
             if "desc" in data:
@@ -239,19 +238,19 @@ class PendingRoutes:
             if "character" in data:
                 character = self._normalize_character_key(str(data.get("character") or ""))
                 if character and character not in set(self._cfg.get_characters()):
-                    return jsonify({"success": False, "error": f"角色无效: {character}"})
+                    return json_response({"success": False, "error": f"角色无效: {character}"})
                 fields["character"] = character
 
             if not fields:
-                return jsonify({"success": False, "error": "没有可更新字段"})
+                return json_response({"success": False, "error": "没有可更新字段"})
 
             updated = await db.update_pending(pending_id, fields)
             if not updated:
-                return jsonify(
+                return json_response(
                     {"success": False, "error": "pending 不存在"}
                 )
 
-            return jsonify({"success": True, "item": self._build_pending_item(updated)})
+            return json_response({"success": True, "item": self._build_pending_item(updated)})
         except Exception as e:
             logger.error(f"待审核更新失败: {e}", exc_info=True)
-            return jsonify({"success": False, "error": str(e)})
+            return json_response({"success": False, "error": str(e)})

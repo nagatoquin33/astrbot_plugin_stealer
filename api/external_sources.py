@@ -1,13 +1,13 @@
 """ExternalSourceRoutes methods for PluginAPI."""
 
 import asyncio
+import inspect
 import uuid
 from pathlib import Path
 from typing import Any
 
-from quart import jsonify, request
-
 from astrbot.api import logger
+from astrbot.api.web import json_response, request
 
 from ..core.util.safe_io import safe_remove_file
 from ..core.sources.models import ExternalSourceError, ExternalSourceSecurityError
@@ -16,9 +16,8 @@ class ExternalSourceRoutes:
     # ── 外部表情包源 ────────────────────────────────────────
 
     async def _source_json(self) -> dict[str, Any]:
-        try:
-            payload = await request.get_json() or {}
-        except Exception:
+        payload = await request.json(default={})
+        if payload is None:
             payload = {}
         if not isinstance(payload, dict):
             raise ExternalSourceError("request body must be a JSON object")
@@ -86,11 +85,11 @@ class ExternalSourceRoutes:
     @staticmethod
     def _source_error_response(exc: Exception):
         status = 403 if isinstance(exc, ExternalSourceSecurityError) else 400
-        return jsonify({"success": False, "error": str(exc)}), status
+        return json_response({"success": False, "error": str(exc)}, status_code=status)
 
     @staticmethod
     def _save_source_upload_limited(upload: Any, target: Path, max_bytes: int) -> int:
-        """Stream a FileStorage upload to disk without exceeding the source cap."""
+        """Stream a sync upload object to disk without exceeding the source cap."""
 
         stream = getattr(upload, "stream", upload)
         read = getattr(stream, "read", None)
@@ -110,14 +109,42 @@ class ExternalSourceRoutes:
                 output.write(chunk)
         return total
 
+    @classmethod
+    async def _save_source_upload_async(cls, upload: Any, target: Path, max_bytes: int) -> int:
+        """Save either an async PluginUploadFile or sync stream upload within max_bytes."""
+        save = getattr(upload, "save", None)
+        if callable(save) and inspect.iscoroutinefunction(save):
+            try:
+                return await save(target, max_bytes=max_bytes)
+            except Exception as exc:
+                if type(exc).__name__ == "UploadTooLargeError":
+                    raise ExternalSourceSecurityError("pack archive exceeds the byte limit") from exc
+                raise
+        read = getattr(upload, "read", None)
+        if callable(read) and inspect.iscoroutinefunction(read):
+            total = 0
+            with target.open("xb") as output:
+                while True:
+                    chunk = await read(64 * 1024)
+                    if not chunk:
+                        break
+                    if not isinstance(chunk, bytes):
+                        raise ExternalSourceError("archive upload returned invalid data")
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise ExternalSourceSecurityError("pack archive exceeds the byte limit")
+                    output.write(chunk)
+            return total
+        return await asyncio.to_thread(cls._save_source_upload_limited, upload, target, max_bytes)
+
     async def handle_sources(self):
         """List discovered/registered sources, or register a descriptor."""
         service = self._sources
         if service is None:
-            return jsonify({"success": False, "error": "source service unavailable"}), 503
+            return json_response({"success": False, "error": "source service unavailable"}, status_code=503)
         try:
             if request.method == "GET":
-                return jsonify(
+                return json_response(
                     {
                         "success": True,
                         "sources": service.list_sources(),
@@ -143,7 +170,7 @@ class ExternalSourceRoutes:
                 )
             payload = await self._resolve_source_payload(await self._source_json())
             source = await service.register(payload)
-            return jsonify({"success": True, "source": source})
+            return json_response({"success": True, "source": source})
         except (ExternalSourceError, OSError, ValueError) as exc:
             return self._source_error_response(exc)
 
@@ -151,11 +178,11 @@ class ExternalSourceRoutes:
         """Preflight a pack/API without mutating the library."""
         service = self._sources
         if service is None:
-            return jsonify({"success": False, "error": "source service unavailable"}), 503
+            return json_response({"success": False, "error": "source service unavailable"}, status_code=503)
         try:
             payload = await self._resolve_source_payload(await self._source_json())
             inspection = await service.inspect_dict(payload)
-            return jsonify({"success": True, "inspection": inspection})
+            return json_response({"success": True, "inspection": inspection})
         except (ExternalSourceError, OSError, ValueError) as exc:
             return self._source_error_response(exc)
 
@@ -163,11 +190,11 @@ class ExternalSourceRoutes:
         """Start a background import after the same preflight used by the UI."""
         service = self._sources
         if service is None:
-            return jsonify({"success": False, "error": "source service unavailable"}), 503
+            return json_response({"success": False, "error": "source service unavailable"}, status_code=503)
         try:
             payload = await self._resolve_source_payload(await self._source_json())
             job = service.start_import(payload)
-            return jsonify({"success": True, "accepted": True, "job": job}), 202
+            return json_response({"success": True, "accepted": True, "job": job}, status_code=202)
         except (ExternalSourceError, OSError, ValueError) as exc:
             return self._source_error_response(exc)
 
@@ -175,32 +202,32 @@ class ExternalSourceRoutes:
         """Re-run a registered source using its saved descriptor."""
         service = self._sources
         if service is None:
-            return jsonify({"success": False, "error": "source service unavailable"}), 503
+            return json_response({"success": False, "error": "source service unavailable"}, status_code=503)
         try:
             payload = await self._resolve_source_payload(await self._source_json())
             job = service.start_import(payload)
-            return jsonify({"success": True, "accepted": True, "job": job}), 202
+            return json_response({"success": True, "accepted": True, "job": job}, status_code=202)
         except (ExternalSourceError, OSError, ValueError) as exc:
             return self._source_error_response(exc)
 
     async def handle_source_job(self):
         service = self._sources
         if service is None:
-            return jsonify({"success": False, "error": "source service unavailable"}), 503
-        job_id = str(request.args.get("job_id", "") or "").strip()
+            return json_response({"success": False, "error": "source service unavailable"}, status_code=503)
+        job_id = str(request.query.get("job_id", "") or "").strip()
         job = service.get_job(job_id)
         if not job:
-            return jsonify({"success": False, "error": "source job not found"}), 404
-        return jsonify({"success": True, "job": job})
+            return json_response({"success": False, "error": "source job not found"}, status_code=404)
+        return json_response({"success": True, "job": job})
 
     async def handle_source_job_cancel(self):
         service = self._sources
         if service is None:
-            return jsonify({"success": False, "error": "source service unavailable"}), 503
+            return json_response({"success": False, "error": "source service unavailable"}, status_code=503)
         try:
             payload = await self._source_json()
             cancelled = await service.cancel_job(str(payload.get("job_id") or ""))
-            return jsonify({"success": cancelled, "cancelled": cancelled})
+            return json_response({"success": cancelled, "cancelled": cancelled})
         except ExternalSourceError as exc:
             return self._source_error_response(exc)
 
@@ -208,14 +235,14 @@ class ExternalSourceRoutes:
         """Forget a registry entry while preserving already copied images."""
         service = self._sources
         if service is None:
-            return jsonify({"success": False, "error": "source service unavailable"}), 503
+            return json_response({"success": False, "error": "source service unavailable"}, status_code=503)
         try:
             payload = await self._source_json()
             source_id = str(payload.get("source_id") or "").strip()
             if not source_id:
                 raise ExternalSourceError("source_id is required")
             deleted = await service.delete_source(source_id)
-            return jsonify(
+            return json_response(
                 {
                     "success": deleted,
                     "deleted": deleted,
@@ -229,13 +256,13 @@ class ExternalSourceRoutes:
         """Stage a browser-uploaded Meme Pack archive for safe inspection."""
         service = self._sources
         if service is None:
-            return jsonify({"success": False, "error": "source service unavailable"}), 503
+            return json_response({"success": False, "error": "source service unavailable"}, status_code=503)
         try:
             try:
                 await service.cleanup_staged_uploads()
             except Exception as cleanup_error:
                 logger.debug(f"[Source] 上传前清理暂存归档失败: {cleanup_error}")
-            files = await request.files
+            files = await request.files()
             upload = files.get("file") if files is not None else None
             if upload is None:
                 raise ExternalSourceError("archive file is required")
@@ -249,19 +276,14 @@ class ExternalSourceRoutes:
             await asyncio.to_thread(upload_dir.mkdir, parents=True, exist_ok=True)
             target = upload_dir / f"{uuid.uuid4().hex}_{filename}"
             try:
-                await asyncio.to_thread(
-                    self._save_source_upload_limited,
-                    upload,
-                    target,
-                    max_bytes,
-                )
+                await self._save_source_upload_async(upload, target, max_bytes)
                 inspection = await service.inspect_dict(
                     {"source_type": "meme_pack", "path": str(target)}
                 )
             except Exception:
                 await safe_remove_file(str(target))
                 raise
-            return jsonify(
+            return json_response(
                 {
                     "success": True,
                     "path": str(target),

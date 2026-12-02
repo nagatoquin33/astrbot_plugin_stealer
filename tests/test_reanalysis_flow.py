@@ -59,10 +59,10 @@ def flow(tmp_path, monkeypatch):
     refresh = AsyncMock()
     monkeypatch.setattr(plugin_api_module, "refresh_search_entry", refresh)
     payload = {"hash": image_hash}
-    fake_request = SimpleNamespace(get_json=AsyncMock(side_effect=lambda: payload))
+    fake_request = SimpleNamespace(json=AsyncMock(side_effect=lambda default=None: payload))
     for module in (maintenance_module, image_mutations_module):
         monkeypatch.setattr(module, "request", fake_request)
-        monkeypatch.setattr(module, "jsonify", lambda value: value)
+        monkeypatch.setattr(module, "json_response", lambda value, status_code=200: value if status_code == 200 else (value, status_code))
     return SimpleNamespace(
         api=api, refresh=refresh,
         plugin=plugin,

@@ -1,4 +1,4 @@
-"""真实注册路由、Quart、分析器和 SQLite；只替换外部模型响应。"""
+"""真实注册路由、FastAPI/astrbot.api.web、分析器和 SQLite；只替换外部模型响应。"""
 
 import asyncio
 import hashlib
@@ -9,7 +9,6 @@ from unittest.mock import AsyncMock
 import pytest
 import pytest_asyncio
 from PIL import Image
-from quart import Quart
 
 from astrbot_plugin_stealer.core.config.config import PluginConfig
 from astrbot_plugin_stealer.core.db.database_service import DatabaseService
@@ -18,6 +17,7 @@ from astrbot_plugin_stealer.core.processing.image_processor_service import Image
 from astrbot_plugin_stealer.core.processing.library_reanalysis import BatchReanalysisService
 from astrbot_plugin_stealer.plugin_api import PluginAPI
 from astrbot_plugin_stealer.task_scheduler import TaskScheduler
+from tests.conftest import make_plugin_http_client
 
 
 BASE = "/astrbot_plugin_stealer/images/reanalyze"
@@ -44,13 +44,7 @@ async def http_flow(tmp_path):
     service = BatchReanalysisService(db, processor, cfg, plugin.task_scheduler,
                                      lambda path: refresh_search_entry(plugin, path))
     plugin.batch_reanalysis = service
-    app = Quart(__name__)
-    app.config["TESTING"] = True
-
-    def register(path, handler, methods, _description):
-        app.add_url_rule(path, endpoint=handler.__name__, view_func=handler, methods=methods)
-
-    PluginAPI(plugin).register(SimpleNamespace(register_web_api=register))
+    client = make_plugin_http_client(PluginAPI(plugin))
     paths = []
     hashes = []
     for index, color in enumerate(("red", "blue")):
@@ -68,7 +62,7 @@ async def http_flow(tmp_path):
     for job in db.get_search_refresh_jobs():
         db.finish_search_refresh(job["path"], job["generation"])
     try:
-        yield SimpleNamespace(client=app.test_client(), db=db, service=service, cfg=cfg,
+        yield SimpleNamespace(client=client, db=db, service=service, cfg=cfg,
                               scheduler=plugin.task_scheduler, llm=llm, paths=paths, hashes=hashes)
     finally:
         await service.close()
@@ -89,7 +83,7 @@ async def test_registered_http_analysis_review_and_discard(http_flow):
     assert [flow.db.get_emoji(path) for path in flow.paths] == before
     assert flow.db.get_search_refresh_jobs() == []
     for digest, original in zip(flow.hashes, before):
-        detail = await flow.client.get(BASE + "/result", query_string={"task_id": task_id, "hash": digest})
+        detail = await flow.client.get(BASE + "/result", params={"task_id": task_id, "hash": digest})
         assert detail.status_code == 200
         result = (await detail.get_json())["result"]
         assert result["before"] == {key: original[key] for key in EXPECTED}
@@ -163,7 +157,7 @@ async def test_http_errors_keep_transport_contract(http_flow, monkeypatch):
     flow = http_flow
     assert (await flow.client.get(BASE)).status_code == 405
     assert (await flow.client.post(BASE, json=[])).status_code == 400
-    missing = await flow.client.get(BASE + "/result", query_string={"task_id": "missing", "hash": "a"})
+    missing = await flow.client.get(BASE + "/result", params={"task_id": "missing", "hash": "a"})
     assert missing.status_code == 404
 
     def broken_start(hashes):

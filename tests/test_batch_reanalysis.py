@@ -208,8 +208,8 @@ async def test_shutdown_waits_for_an_already_started_commit(batch, monkeypatch):
 async def test_http_submission_returns_before_model_and_restores_same_task(batch, monkeypatch):
     await seed(batch)
     api = PluginAPI(SimpleNamespace(batch_reanalysis=batch.service))
-    monkeypatch.setattr(routes, "jsonify", lambda data: data)
-    monkeypatch.setattr(routes, "request", SimpleNamespace(get_json=AsyncMock(return_value={"hashes": ["a"]})))
+    monkeypatch.setattr(routes, "json_response", lambda data, status_code=200: data if status_code == 200 else (data, status_code))
+    monkeypatch.setattr(routes, "request", SimpleNamespace(json=AsyncMock(return_value={"hashes": ["a"]})))
     result = await api.handle_batch_reanalyze()
     assert result["success"] and result["task"]["processed"] == 0
     restored = await api.handle_batch_reanalyze_status()
@@ -255,8 +255,8 @@ async def test_review_endpoint_saves_only_the_explicitly_selected_image(batch, m
     job = batch.service.start(["a", "b"])
     await finish(batch)
     api = PluginAPI(SimpleNamespace(batch_reanalysis=batch.service))
-    monkeypatch.setattr(routes, "jsonify", lambda data: data)
-    monkeypatch.setattr(routes, "request", SimpleNamespace(get_json=AsyncMock(return_value={
+    monkeypatch.setattr(routes, "json_response", lambda data, status_code=200: data if status_code == 200 else (data, status_code))
+    monkeypatch.setattr(routes, "request", SimpleNamespace(json=AsyncMock(return_value={
         "task_id": job["id"], "hash": "b", "decision": "save",
     })))
     response = await api.handle_batch_reanalyze_review()
@@ -271,8 +271,8 @@ async def test_failed_save_keeps_result_ready_for_explicit_retry(batch, monkeypa
     job = batch.service.start(["a"])
     await finish(batch)
     api = PluginAPI(SimpleNamespace(batch_reanalysis=batch.service))
-    monkeypatch.setattr(routes, "jsonify", lambda data: data)
-    monkeypatch.setattr(routes, "request", SimpleNamespace(get_json=AsyncMock(return_value={
+    monkeypatch.setattr(routes, "json_response", lambda data, status_code=200: data if status_code == 200 else (data, status_code))
+    monkeypatch.setattr(routes, "request", SimpleNamespace(json=AsyncMock(return_value={
         "task_id": job["id"], "hash": "a", "decision": "save",
     })))
     original_update = batch.db.update_path

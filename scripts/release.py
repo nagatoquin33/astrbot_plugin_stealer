@@ -49,9 +49,9 @@ REQUIRED_FILES = (
     "_conf_schema.json",
     "prompts.json",
     "requirements.txt",
-    "pages/dashboard/app.js",
-    "pages/dashboard/template.js",
-    "pages/dashboard/batch_reanalysis.js",
+    "views/dashboard/app.js",
+    "views/dashboard/template.js",
+    "views/dashboard/batch_reanalysis.js",
 )
 EXCLUDED_PARTS = frozenset(
     {

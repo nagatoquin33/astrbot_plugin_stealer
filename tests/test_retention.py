@@ -144,8 +144,8 @@ async def test_list_api_library_contract(tmp_path, monkeypatch, library, expecte
     await db.insert_batch(list(index.values()))
     cfg = SimpleNamespace(max_reg_num=100, get_category_info=lambda: [], get_character_info_list=lambda: [])
     api = plugin_api.PluginAPI(SimpleNamespace(db_service=db, plugin_config=cfg))
-    monkeypatch.setattr(library_routes, "request", SimpleNamespace(args=MultiDict({"library": library, "sort": "least_used"})))
-    monkeypatch.setattr(library_routes, "jsonify", lambda data: data)
+    monkeypatch.setattr(library_routes, "request", SimpleNamespace(query=MultiDict({"library": library, "sort": "least_used"})))
+    monkeypatch.setattr(library_routes, "json_response", lambda data, status_code=200: data if status_code == 200 else (data, status_code))
     result = await api.handle_list_images()
     assert result["success"], result
     assert {item["hash"] for item in result["images"]} == expected

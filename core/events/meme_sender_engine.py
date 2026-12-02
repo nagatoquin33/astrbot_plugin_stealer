@@ -460,7 +460,10 @@ class MemeSenderEngine:
             final_emotions = list(emotions or [])
 
             jev_path = None
-            use_jev = JevSelector.enabled(self.plugin.plugin_config)
+            use_jev = JevSelector.enabled(
+            self.plugin.plugin_config,
+            getattr(self.plugin, "context", None),
+        )
             if use_jev:
                 try:
                     jev_path = await self.plugin.meme_selector.select_emoji_with_jev(

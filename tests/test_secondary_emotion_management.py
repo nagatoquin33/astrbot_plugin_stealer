@@ -5,12 +5,12 @@ from unittest.mock import AsyncMock
 
 import pytest
 from PIL import Image
-from quart import Quart
 
 import astrbot_plugin_stealer.core.config.config as config_module
 from astrbot_plugin_stealer.core.config.config import PluginConfig
 from astrbot_plugin_stealer.core.db.database_service import DatabaseService
 from astrbot_plugin_stealer.plugin_api import PluginAPI
+from tests.conftest import make_plugin_http_client
 
 
 @pytest.fixture
@@ -19,10 +19,8 @@ def setup_library(tmp_path, monkeypatch):
     cfg = PluginConfig({})
     db = DatabaseService(tmp_path / "test.db")
     plugin = SimpleNamespace(plugin_config=cfg, db_service=db, base_dir=tmp_path, update_config=cfg.update_config)
-    app = Quart(__name__)
-    PluginAPI(plugin).register(SimpleNamespace(register_web_api=lambda path, handler, methods, desc:
-        app.add_url_rule(path, endpoint=handler.__name__, view_func=handler, methods=methods)))
-    return SimpleNamespace(cfg=cfg, db=db, plugin=plugin, client=app.test_client(), path=tmp_path)
+    client = make_plugin_http_client(PluginAPI(plugin))
+    return SimpleNamespace(cfg=cfg, db=db, plugin=plugin, client=client, path=tmp_path)
 
 
 @pytest.mark.asyncio

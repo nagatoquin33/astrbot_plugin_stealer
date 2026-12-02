@@ -3,12 +3,12 @@
 from types import SimpleNamespace
 
 import pytest
-from quart import Quart
 
 import astrbot_plugin_stealer.core.config.config as config_module
 from astrbot_plugin_stealer.core.config.config import PluginConfig
 from astrbot_plugin_stealer.core.db.database_service import DatabaseService
 from astrbot_plugin_stealer.plugin_api import PluginAPI
+from tests.conftest import make_plugin_http_client
 
 
 @pytest.mark.asyncio
@@ -20,10 +20,7 @@ async def test_persona_binding_persists_and_can_override_same_name(tmp_path, mon
     db = DatabaseService(tmp_path / "test.db")
     manager = SimpleNamespace(personas_v3=[{"name": "atri", "prompt": "secret"}, {"name": "fun", "prompt": "secret"}])
     plugin = SimpleNamespace(plugin_config=cfg, db_service=db, context=SimpleNamespace(persona_manager=manager))
-    app = Quart(__name__)
-    PluginAPI(plugin).register(SimpleNamespace(register_web_api=lambda path, handler, methods, desc:
-        app.add_url_rule(path, endpoint=handler.__name__, view_func=handler, methods=methods)))
-    client = app.test_client()
+    client = make_plugin_http_client(PluginAPI(plugin))
     url = "/astrbot_plugin_stealer/characters/personas"
     response = await client.get(url)
     data = await response.get_json()

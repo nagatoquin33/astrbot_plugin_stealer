@@ -290,7 +290,7 @@ async def test_history_uses_current_session():
         ),
     )
     svc = JevSelector(
-        SimpleNamespace(context=SimpleNamespace(conversation_manager=manager))
+        SimpleNamespace(context=SimpleNamespace(conversations=manager))
     )
     assert await svc.get_history(SimpleNamespace(unified_msg_origin="session-a")) == [
         {"role": "user", "content": "历史"}
@@ -298,6 +298,31 @@ async def test_history_uses_current_session():
     manager.get_conversation.assert_awaited_once_with("session-a", "cid")
     manager.get_conversation.side_effect = RuntimeError()
     assert await svc.get_history(SimpleNamespace(unified_msg_origin="session-a")) == []
+
+
+@pytest.mark.asyncio
+async def test_framework_decision_provider_used_when_typesafe_key_is_empty():
+    decision = SimpleNamespace(
+        choose=AsyncMock(return_value=SimpleNamespace(choice="m01"))
+    )
+    ctx = SimpleNamespace(
+        decision=decision,
+        provider_manager=SimpleNamespace(curr_decision_provider_inst=object()),
+    )
+    cfg = config(typesafe_api_key="")
+    assert JevSelector.enabled(cfg, ctx) is True
+    svc = JevSelector(SimpleNamespace(plugin_config=cfg, context=ctx))
+    selected = await svc.select(
+        [("/a.png", {"category": "happy", "desc": "笑", "tags": ["笑"], "scenes": []})],
+        history=[],
+        user_message="哈哈",
+        reply="笑死",
+    )
+    assert selected == "/a.png"
+    decision.choose.assert_awaited_once()
+    args, kwargs = decision.choose.await_args
+    assert "m01" in args[1] and "none" in args[1]
+    assert "candidates" in kwargs["state"]
 
 
 def build_ranking(tmp_path):

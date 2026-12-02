@@ -25,7 +25,7 @@ from pathlib import Path
 from aiohttp import web
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DASHBOARD_DIR = REPO_ROOT / "pages" / "dashboard"
+DASHBOARD_DIR = REPO_ROOT / "views" / "dashboard"
 I18N_DIR = REPO_ROOT / ".astrbot-plugin" / "i18n"
 
 PLUGIN_BASE = "/astrbot_plugin_stealer"
@@ -117,7 +117,7 @@ async function upload(endpoint, file) {
     return res.json();
 }
 
-window.AstrBotPluginPage = {
+window.AstrBotPluginView = {
     apiGet: apiGet,
     apiPost: apiPost,
     upload: upload,

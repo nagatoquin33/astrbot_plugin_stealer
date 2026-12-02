@@ -15,12 +15,8 @@ async def resolve_persona_character(plugin, event):
     try:
         context = plugin.context
         origin = event.unified_msg_origin
-        manager = context.conversation_manager
-        conversation_id = await manager.get_curr_conversation_id(origin)
-        conversation = await manager.get_conversation(origin, conversation_id) if conversation_id else None
-        selected, _persona, _forced, _webchat = await context.persona_manager.resolve_selected_persona(
+        selected, _persona, _webchat = await context.persona_manager.resolve_selected_persona(
             umo=origin,
-            conversation_persona_id=getattr(conversation, "persona_id", None),
             platform_name=get_event_platform_name(event),
         )
         if not selected or selected == "[%None]" or (_persona is None and not _webchat):
