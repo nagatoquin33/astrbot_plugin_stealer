@@ -130,7 +130,7 @@ async def test_database_library_filters_counts_and_least_used(tmp_path):
 async def test_list_api_library_contract(tmp_path, monkeypatch, library, expected):
     from astrbot_plugin_stealer import plugin_api
     from astrbot_plugin_stealer.api import library as library_routes
-    from werkzeug.datastructures import MultiDict
+    from astrbot.api.web import PluginMultiDict
     db = DatabaseService(tmp_path / "api.db")
     index = {}
     for key, metadata in {
@@ -144,7 +144,7 @@ async def test_list_api_library_contract(tmp_path, monkeypatch, library, expecte
     await db.insert_batch(list(index.values()))
     cfg = SimpleNamespace(max_reg_num=100, get_category_info=lambda: [], get_character_info_list=lambda: [])
     api = plugin_api.PluginAPI(SimpleNamespace(db_service=db, plugin_config=cfg))
-    monkeypatch.setattr(library_routes, "request", SimpleNamespace(query=MultiDict({"library": library, "sort": "least_used"})))
+    monkeypatch.setattr(library_routes, "request", SimpleNamespace(query=PluginMultiDict([("library", library), ("sort", "least_used")])))
     monkeypatch.setattr(library_routes, "json_response", lambda data, status_code=200: data if status_code == 200 else (data, status_code))
     result = await api.handle_list_images()
     assert result["success"], result

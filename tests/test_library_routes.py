@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from PIL import Image
-from werkzeug.datastructures import MultiDict
+from astrbot.api.web import PluginMultiDict
 
 from astrbot_plugin_stealer.api import library as library_routes
 from astrbot_plugin_stealer.api import image_mutations
@@ -33,7 +33,7 @@ def api(tmp_path, monkeypatch):
 
 
 def set_query(monkeypatch, **values):
-    monkeypatch.setattr(library_routes, "request", SimpleNamespace(query=MultiDict(values)))
+    monkeypatch.setattr(library_routes, "request", SimpleNamespace(query=PluginMultiDict(list(values.items()))))
 
 
 @pytest.mark.asyncio
