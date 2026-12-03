@@ -62,6 +62,10 @@ Persona isolation can be enabled in the WebUI character manager. It uses the act
 
 ### 3. Getting started
 
+To collect images from Feishu (Lark), turn on collection and enable **Automatically collect Feishu (Lark) images**. The existing collection and review settings apply. Receiving group images without a bot mention requires the `im:message.group_msg` permission. [AstrBot's Feishu setup guide](https://github.com/AstrBotDevs/AstrBot/blob/master/docs/zh/platform/lark.md)
+
+Memes are sent as Feishu image messages. Native `sticker` messages are subject to the Open Platform's resource download limits. [Feishu message resource API](https://open.feishu.cn/document/server-docs/im-v1/message/get-2)
+
 ```text
 /meme on        # Enable emoji stealing
 /meme auto_on   # Enable auto-sending

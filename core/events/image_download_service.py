@@ -1,9 +1,11 @@
 """图片下载服务：负责 HTTP 下载、连接池管理和超时处理。"""
 
 import asyncio
+import base64
 import os
 import shutil
 import tempfile
+from contextlib import suppress
 from typing import Any
 
 import aiohttp
@@ -88,6 +90,32 @@ class ImageDownloadService:
                 ext = original_ext
         return ext, is_gif
 
+    @classmethod
+    def _write_temp_image(cls, content_type: str, content: bytes) -> tuple[str, bool]:
+        ext, is_gif = cls.detect_file_type(content_type, content)
+        temp_fd, temp_path = tempfile.mkstemp(suffix=ext)
+        try:
+            with os.fdopen(temp_fd, "wb") as handle:
+                handle.write(content)
+        except OSError:
+            with suppress(OSError):
+                os.unlink(temp_path)
+            raise
+        return temp_path, is_gif
+
+    @classmethod
+    def save_embedded_image_to_temp(cls, media_ref: str) -> tuple[str | None, bool]:
+        """Decode an AstrBot Image.fromBase64 reference into a plugin-owned file."""
+        if not isinstance(media_ref, str) or not media_ref.startswith("base64://"):
+            return None, False
+        try:
+            content = base64.b64decode(media_ref.removeprefix("base64://"), validate=True)
+            if content:
+                return cls._write_temp_image("", content)
+        except (OSError, ValueError):
+            logger.warning("[Stealer] 无法读取或暂存内嵌图片")
+        return None, False
+
     async def download_to_temp(
         self, url: str, *, log_download: bool = False
     ) -> tuple[str | None, bool]:
@@ -112,19 +140,13 @@ class ImageDownloadService:
 
                 content_type = resp.headers.get("Content-Type", "").lower()
                 content = await resp.read()
-                ext, is_gif = self.detect_file_type(content_type, content)
-
-                temp_fd, temp_path = tempfile.mkstemp(suffix=ext)
-                try:
-                    os.write(temp_fd, content)
-                    if log_download:
-                        logger.debug(
-                            f"已下载原始图片: {temp_path} ({len(content)} bytes, "
-                            f"type={content_type}, is_gif={is_gif})"
-                        )
-                    return temp_path, is_gif
-                finally:
-                    os.close(temp_fd)
+                temp_path, is_gif = self._write_temp_image(content_type, content)
+                if log_download:
+                    logger.debug(
+                        f"已下载原始图片: {temp_path} ({len(content)} bytes, "
+                        f"type={content_type}, is_gif={is_gif})"
+                    )
+                return temp_path, is_gif
         except asyncio.TimeoutError:
             logger.warning("下载图片超时")
             return None, False
@@ -151,7 +173,7 @@ class ImageDownloadService:
 
         # 检查是否已经是本地文件路径
         for candidate in (img_path, img_file, img_url):
-            if candidate and os.path.exists(candidate):
+            if candidate and not str(candidate).startswith("base64://") and os.path.exists(candidate):
                 try:
                     ext, is_gif = self.detect_local_file_type(candidate)
                 except OSError:
@@ -180,8 +202,10 @@ class ImageDownloadService:
                 )
                 return temp_path, is_gif
 
-        # 回退到 HTTP 下载
+        # 飞书等适配器可能已经把图片下载到消息组件中。
         url = img_url or img_file
+        if isinstance(url, str) and url.startswith("base64://"):
+            return self.save_embedded_image_to_temp(url)
         return await self.download_to_temp(url, log_download=True)
 
     async def download_url_to_temp(self, url: str) -> tuple[str | None, bool]:

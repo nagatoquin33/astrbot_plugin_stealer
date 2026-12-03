@@ -71,6 +71,14 @@ class PlatformDetector:
             bool: 是否为平台标记的表情包
         """
         try:
+            if self.get_platform_name(event) == "lark":
+                config = getattr(self.plugin, "plugin_config", None)
+                # 飞书适配器将普通图片传给插件，按平台配置选择是否自动收录。
+                return bool(
+                    getattr(config, "lark_steal_images", False)
+                    and any(getattr(img, attr, None) for attr in ("path", "file", "url"))
+                )
+
             # QQ 官方（botpy）兼容：raw_message 是 SDK 对象而非 OneBot dict 段列表，
             # 该分支按图片 URL 特征和收录配置判定表情。
             if self.is_qqofficial_event(event):
