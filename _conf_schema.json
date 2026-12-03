@@ -103,6 +103,15 @@
       "steal_meme": true
     }
   },
+  "lark_steal_images": {
+    "description": "自动收录飞书（Lark）图片",
+    "type": "bool",
+    "default": false,
+    "hint": "启用后，飞书普通图片（包括照片和截图）可进入自动收录流程，并遵循收录名单、概率或冷却及人工审核设置。",
+    "condition": {
+      "steal_meme": true
+    }
+  },
   "_send_section": {
     "description": "=== 发送设置 ===",
     "type": "text",

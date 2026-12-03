@@ -62,6 +62,10 @@
         "GIF only"
       ]
     },
+    "lark_steal_images": {
+      "description": "Automatically collect Feishu (Lark) images",
+      "hint": "Include ordinary Feishu images such as photos and screenshots in automatic collection. Target filters, probability or cooldown, and review settings apply."
+    },
     "auto_send_meme": {
       "description": "Auto-send stickers in chat",
       "hint": "Automatically add a meme when the context and send probability fit. The LLM can also use meme tools proactively."

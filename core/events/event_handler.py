@@ -403,6 +403,8 @@ class EventHandler:
             if not value:
                 continue
             ref = str(value)
+            if ref.startswith("base64://"):
+                continue
             candidates.append(ref)
             if os.path.exists(ref):
                 return ref
@@ -515,35 +517,46 @@ class EventHandler:
             return False
 
         descriptors: list[dict[str, Any]] = []
-        for _index, image, extra_meta in candidates:
-            media_ref = self._get_media_ref(image)
-            if media_ref:
+        temporary_paths: list[str] = []
+        try:
+            for _index, image, extra_meta in candidates:
+                media_ref = self._get_media_ref(image)
+                if not media_ref:
+                    source = getattr(image, "url", "") or getattr(image, "file", "") or ""
+                    media_ref, _ = self._image_download_service.save_embedded_image_to_temp(source)
+                    if media_ref:
+                        temporary_paths.append(media_ref)
+                if media_ref:
+                    descriptors.append(
+                        {
+                            "media_ref": media_ref,
+                            "source": "automatic",
+                            "to_pending": to_pending,
+                            "extra_meta": extra_meta,
+                        }
+                    )
+            for url in store_urls[:3]:
+                extra_meta = {
+                    "source": "qq_store",
+                    "origin_url": self._platform_detector._normalize_str(url),
+                }
+                if origin_target:
+                    extra_meta["origin_target"] = origin_target
                 descriptors.append(
                     {
-                        "media_ref": media_ref,
+                        "media_ref": url,
                         "source": "automatic",
                         "to_pending": to_pending,
                         "extra_meta": extra_meta,
                     }
                 )
-        for url in store_urls[:3]:
-            extra_meta = {
-                "source": "qq_store",
-                "origin_url": self._platform_detector._normalize_str(url),
-            }
-            if origin_target:
-                extra_meta["origin_target"] = origin_target
-            descriptors.append(
-                {
-                    "media_ref": url,
-                    "source": "automatic",
-                    "to_pending": to_pending,
-                    "extra_meta": extra_meta,
-                }
-            )
-        if descriptors:
-            await self._background_queue.submit_capture_async(descriptors)
-        return True
+            if descriptors:
+                await self._background_queue.submit_capture_async(descriptors)
+            return True
+        finally:
+            # The queue snapshots local files before returning.
+            for path in temporary_paths:
+                await safe_remove_file(path)
 
     async def _process_image_candidates(
         self,

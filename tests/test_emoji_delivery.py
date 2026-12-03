@@ -10,6 +10,7 @@ from astrbot_plugin_stealer.core.config.config import PluginConfig
 from astrbot_plugin_stealer.core.db.database_service import DatabaseService
 from astrbot_plugin_stealer.core.events import emoji_delivery
 from astrbot_plugin_stealer.core.search.meme_selector import MemeSelector
+from astrbot_plugin_stealer.core.search.meme_smart_select_service import MemeSmartSelectService
 
 
 @pytest.fixture
@@ -143,6 +144,25 @@ async def test_non_qq_platform_keeps_existing_delivery(qq_delivery):
 
     assert not await emoji_delivery.send_qq_image_as_sticker(event, path)
     event.bot.send.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_lark_delivers_a_library_meme_as_a_file_image(qq_delivery):
+    _, path = qq_delivery
+    result = Mock()
+    result.file_image.return_value = result
+    result.stop_event.return_value = result
+    event = types.SimpleNamespace(
+        get_platform_name=lambda: "lark",
+        make_result=lambda: result,
+        send=AsyncMock(),
+    )
+    plugin = types.SimpleNamespace(plugin_config=PluginConfig({}))
+    service = MemeSmartSelectService(plugin, None, None, None)
+
+    assert await service.send_emoji_message(event, path) == "file_image"
+    result.file_image.assert_called_once_with(path)
+    event.send.assert_awaited_once_with(result)
 
 
 def test_sticker_setting_schema_and_config_default():

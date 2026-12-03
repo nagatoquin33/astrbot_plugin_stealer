@@ -60,6 +60,10 @@
 
 ### 3. 开始使用
 
+在飞书（Lark）中，开启偷图后再启用「自动收录飞书（Lark）图片」，即可按插件的收录和审核规则收录普通图片。接收群聊内未 @ 机器人的图片需要飞书应用具有 `im:message.group_msg` 权限。 [AstrBot 飞书接入说明](https://github.com/AstrBotDevs/AstrBot/blob/master/docs/zh/platform/lark.md)
+
+插件在飞书中以图片消息回发表情。飞书原生 `sticker` 消息的资源下载受开放平台接口限制。 [飞书消息资源接口](https://open.feishu.cn/document/server-docs/im-v1/message/get-2)
+
 ```text
 /meme on        # 开启偷图
 /meme auto_on   # 开启自动发送
