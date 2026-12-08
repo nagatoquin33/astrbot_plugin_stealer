@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.1] - 2026-12-03
+
+### added
+- 支持飞书（Lark）图片收录和回发。开启 `lark_steal_images` 后，飞书普通图片可进入自动收录流程，回发使用图片消息。
+
 ## [3.3.0] - 2026-12-02
 
 ### changed

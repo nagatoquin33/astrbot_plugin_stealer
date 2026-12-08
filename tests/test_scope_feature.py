@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import sys
@@ -246,6 +247,43 @@ class ScopeFeatureTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             plugin.process_calls[0]["extra_meta"].get("origin_target"), "group:123"
         )
+
+    async def test_lark_inline_image_enters_review_queue_when_enabled(self):
+        plugin = DummyPlugin()
+        handler = self._create_handler(plugin)
+        handler._should_process_image = lambda: True
+        image_cls = self._get_shared_image_class()
+        image = image_cls()
+        png_bytes = b"\x89PNG\r\n\x1a\nembedded image fixture"
+        image.file = "base64://" + base64.b64encode(png_bytes).decode("ascii")
+        invalid_image = image_cls()
+        invalid_image.file = "base64://invalid!"
+        event = DummyEvent(target="group:oc_example", messages=[invalid_image, image])
+        event.get_platform_name = lambda: "lark"
+        event.message_obj.raw_message = types.SimpleNamespace(message_type="image")
+        staged_paths = []
+
+        async def snapshot(descriptors):
+            self.assertEqual(len(descriptors), 1)
+            descriptor = descriptors[0]
+            path = Path(descriptor["media_ref"])
+            self.assertEqual(path.suffix, ".png")
+            self.assertEqual(path.read_bytes(), png_bytes)
+            self.assertTrue(descriptor["to_pending"])
+            self.assertEqual(descriptor["extra_meta"]["origin_target"], "group:oc_example")
+            staged_paths.append(path)
+            return True
+
+        submit = AsyncMock(side_effect=snapshot)
+        handler._background_queue = types.SimpleNamespace(submit_capture_async=submit)
+        await handler.on_message(event)
+        submit.assert_not_awaited()
+
+        plugin.plugin_config.lark_steal_images = True
+        await handler.on_message(event)
+        submit.assert_awaited_once()
+        self.assertEqual(len(staged_paths), 1)
+        self.assertFalse(staged_paths[0].exists())
 
     async def test_non_emoji_image_does_not_consume_steal_cooldown(self):
         plugin = DummyPlugin()
