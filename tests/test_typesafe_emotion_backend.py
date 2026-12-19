@@ -1,7 +1,8 @@
-"""JEV Top 10 决策、历史边界、排序及两条发送链路回归。"""
+"""JEV Top 10 决策（复用 AstrBot 判断模型）、历史边界、排序及两条发送链路回归。"""
 
 import asyncio
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -25,77 +26,45 @@ def llm_event(engine, text):
 
 
 def config(**kwargs):
-    return PluginConfig(
-        {"enable_jev": True, "typesafe_api_key": "test-key", **kwargs}
+    return PluginConfig({"enable_jev": True, **kwargs})
+
+
+def decision_context(choice="m01", *, error=None, has_provider=True, use_list=False):
+    choose = AsyncMock()
+    if error is not None:
+        choose.side_effect = error
+    else:
+        choose.return_value = SimpleNamespace(choice=choice)
+    manager = SimpleNamespace(
+        curr_decision_provider_inst=(object() if has_provider and not use_list else None),
+        decision_provider_insts=([object()] if has_provider and use_list else []),
+    )
+    return SimpleNamespace(
+        decision=SimpleNamespace(choose=choose),
+        provider_manager=manager,
     )
 
 
-def install_http(monkeypatch, payload=None, status=200, error=None):
-    captured = {}
-
-    class Response:
-        async def __aenter__(self):
-            if error:
-                raise error
-            self.status = status
-            return self
-
-        async def __aexit__(self, *args):
-            return False
-
-        async def json(self):
-            return payload
-
-    class Session:
-        def __init__(self, **kwargs):
-            captured["session_kwargs"] = kwargs
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *args):
-            return False
-
-        def post(self, url, **kwargs):
-            captured.update(url=url, **kwargs)
-            return Response()
-
-    monkeypatch.setattr("core.search.jev_selector.aiohttp.ClientSession", Session)
-    return captured
-
-
-def answer(choice):
-    return {"answers": {"meme": {"type": "choice", "choice": choice}}}
-
-
 @pytest.mark.parametrize(
-    "overrides,enabled",
+    "overrides,ctx_kwargs,enabled",
     [
-        ({}, True),
-        ({"enable_jev": False}, False),
-        ({"typesafe_api_key": " "}, False),
-        ({"enable_natural_emotion_analysis": False}, False),
+        ({}, {"has_provider": True}, True),
+        ({}, {"has_provider": True, "use_list": True}, True),
+        ({}, {"has_provider": False}, False),
+        ({"enable_jev": False}, {"has_provider": True}, False),
+        ({"enable_natural_emotion_analysis": False}, {"has_provider": True}, False),
     ],
 )
-def test_backend_gate(overrides, enabled):
-    assert JevSelector.enabled(config(**overrides)) is enabled
+def test_backend_gate(overrides, ctx_kwargs, enabled):
+    ctx = decision_context(**ctx_kwargs)
+    assert JevSelector.enabled(config(**overrides), ctx) is enabled
 
 
-@pytest.mark.parametrize(
-    "base_url,expected",
-    [
-        ("", "https://api.typesafe.ai/v1/systemone"),
-        ("https://proxy.example", "https://proxy.example/v1/systemone"),
-        ("https://proxy.example/", "https://proxy.example/v1/systemone"),
-        ("https://proxy.example/v1", "https://proxy.example/v1/systemone"),
-        (
-            "https://proxy.example/v1/systemone/",
-            "https://proxy.example/v1/systemone",
-        ),
-    ],
-)
-def test_api_url_normalization(base_url, expected):
-    assert JevSelector.api_url(config(typesafe_api_base_url=base_url)) == expected
+def test_backend_gate_without_context_or_provider_manager():
+    assert JevSelector.enabled(config(), None) is False
+    assert JevSelector.enabled(config(), SimpleNamespace(decision=None)) is False
+    ctx_no_mgr = SimpleNamespace(decision=SimpleNamespace(choose=AsyncMock()))
+    assert JevSelector.enabled(config(), ctx_no_mgr) is True
 
 
 @pytest.mark.parametrize("old_backend,explicit,expected", [
@@ -103,11 +72,19 @@ def test_api_url_normalization(base_url, expected):
     ("typesafe", False, False), ("llm", True, True),
 ])
 def test_legacy_backend_migration(old_backend, explicit, expected):
-    values = {"emotion_backend": old_backend}
+    values = {
+        "emotion_backend": old_backend,
+        "typesafe_api_key": "legacy-key",
+        "typesafe_api_base_url": "https://legacy.example",
+        "typesafe_model_id": "typesafe/jev",
+    }
     if explicit is not None:
         values["enable_jev"] = explicit
     cfg = PluginConfig(values)
     assert cfg.enable_jev is expected
+    assert not hasattr(cfg, "typesafe_api_key")
+    assert not hasattr(cfg, "typesafe_api_base_url")
+    assert not hasattr(cfg, "typesafe_model_id")
     cfg.update_config({"enable_jev": False})
     assert not cfg.enable_jev
 
@@ -127,6 +104,7 @@ async def test_checkbox_routing_matrix(master, jev, route):
     )
     plugin = SimpleNamespace(
         plugin_config=config(enable_natural_emotion_analysis=master, enable_jev=jev),
+        context=decision_context(),
         enable_natural_emotion_analysis=master,
         emotion_analyzer=analyzer, meme_selector=selector,
     )
@@ -148,18 +126,17 @@ async def test_checkbox_routing_matrix(master, jev, route):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("overrides,expected_model", [
-    ({}, "jev-latest"),
-    ({"typesafe_model_id": ""}, "jev-latest"),
-    ({"typesafe_model_id": " \t "}, "jev-latest"),
-    ({"typesafe_model_id": "typesafe/jev"}, "typesafe/jev"),
-    ({"typesafe_model_id": "  typesafe/jev\t"}, "typesafe/jev"),
+@pytest.mark.parametrize("provider_id,expected_provider_id", [
+    ("", None),
+    (" \t ", None),
+    ("my-jev", "my-jev"),
+    ("  my-jev\t", "my-jev"),
 ])
-async def test_request_contains_ten_metadata_options_and_context(
-    monkeypatch, overrides, expected_model,
+async def test_decision_request_contains_ten_metadata_options_and_context(
+    provider_id, expected_provider_id,
 ):
-    captured = install_http(monkeypatch, answer("m10"))
-    svc = JevSelector(SimpleNamespace(plugin_config=config(**overrides)))
+    ctx = decision_context("m10")
+    svc = JevSelector(SimpleNamespace(plugin_config=config(jev_provider_id=provider_id), context=ctx))
     candidates = [
         (
             f"private/path/{i}.png",
@@ -179,69 +156,58 @@ async def test_request_contains_ten_metadata_options_and_context(
         reply="终于可以回家啦",
     )
     assert selected == candidates[9][0]
-    assert captured["session_kwargs"]["trust_env"] is True
-    body = captured["json"]
-    assert captured["url"] == "https://api.typesafe.ai/v1/systemone"
-    assert captured["headers"]["Authorization"] == "Bearer test-key"
-    assert captured["timeout"].total == 10
-    assert body["model"] == expected_model
-    assert body["state"]["recent_conversation"] == [
-        {"role": "user", "content": "加班结束了"}
-    ]
-    assert body["state"]["current_assistant_reply"] == "终于可以回家啦"
-    options = body["questions"]["meme"]["criteria"]
-    assert len(options) == 11 and "none" in options and "m11" not in options
-    assert options["m01"]["overlay_text"] == "下班了"
-    assert "private" not in json.dumps(body)
+    ctx.decision.choose.assert_awaited_once()
+    args, kwargs = ctx.decision.choose.await_args
+    criteria = args[1]
+    assert len(criteria) == 11 and "none" in criteria and "m11" not in criteria
+    assert json.loads(criteria["m01"])["overlay_text"] == "下班了"
+    assert "private" not in json.dumps(criteria, ensure_ascii=False)
+    state = kwargs["state"]
+    assert state["recent_conversation"] == [{"role": "user", "content": "加班结束了"}]
+    assert state["current_assistant_reply"] == "终于可以回家啦"
+    assert "candidates" in state and "m10" in state["candidates"] and "m11" not in state["candidates"]
+    assert "private" not in json.dumps(state, ensure_ascii=False)
+    if expected_provider_id is None:
+        assert "provider_id" not in kwargs
+    else:
+        assert kwargs["provider_id"] == expected_provider_id
 
 
 @pytest.mark.asyncio
-async def test_legacy_config_without_model_id_uses_default(monkeypatch):
-    captured = install_http(monkeypatch, answer("m01"))
-    cfg = SimpleNamespace(typesafe_api_key="test-key")
-    svc = JevSelector(SimpleNamespace(plugin_config=cfg))
-    assert await svc.select(
-        [("a.png", {})], history=[], user_message="用户", reply="回复",
-    ) == "a.png"
-    assert captured["json"]["model"] == "jev-latest"
-
-
-@pytest.mark.asyncio
-async def test_model_id_update_is_persisted_and_used(monkeypatch):
-    captured = install_http(monkeypatch, answer("m01"))
-    cfg = config(typesafe_api_base_url="https://api.commandcode.ai/provider/v1")
-    svc = JevSelector(SimpleNamespace(plugin_config=cfg))
-    for model_id, expected in [("typesafe/jev", "typesafe/jev"), ("", "jev-latest")]:
-        assert cfg.update_config({"typesafe_model_id": model_id})
+async def test_provider_id_update_is_persisted_and_used():
+    ctx = decision_context("m01")
+    cfg = config()
+    svc = JevSelector(SimpleNamespace(plugin_config=cfg, context=ctx))
+    for provider_id, expected in [("decision-proxy", "decision-proxy"), ("", None)]:
+        assert cfg.update_config({"jev_provider_id": provider_id})
         reloaded = PluginConfig(cfg._data)
-        assert reloaded.typesafe_model_id == model_id
+        assert reloaded.jev_provider_id == provider_id
         assert await svc.select(
             [("a.png", {})], history=[], user_message="用户", reply="回复",
         ) == "a.png"
-        assert captured["url"] == "https://api.commandcode.ai/provider/v1/systemone"
-        assert captured["json"]["model"] == expected
+        _, kwargs = ctx.decision.choose.await_args
+        if expected is None:
+            assert "provider_id" not in kwargs
+        else:
+            assert kwargs["provider_id"] == expected
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "payload,status,error,expected",
+    "choice,error,expected",
     [
-        (answer("none"), 200, None, None),
-        (answer("m01"), 200, None, "a.png"),
-        (answer("m99"), 200, None, "error"),
-        (answer([]), 200, None, "error"),
-        ({"answers": []}, 200, None, "error"),
-        ({}, 200, None, "error"),
-        (None, 429, None, "error"),
-        (None, 401, None, "error"),
-        (None, 200, asyncio.TimeoutError(), "error"),
+        ("none", None, None),
+        ("m01", None, "a.png"),
+        ("m99", None, "error"),
+        ([], None, "error"),
+        (None, None, "error"),
+        (None, asyncio.TimeoutError(), "error"),
+        (None, RuntimeError("boom"), "error"),
     ],
 )
-async def test_response_and_failure_contract(
-    monkeypatch, payload, status, error, expected
-):
-    install_http(monkeypatch, payload, status, error)
-    svc = JevSelector(SimpleNamespace(plugin_config=config()))
+async def test_response_and_failure_contract(choice, error, expected):
+    ctx = decision_context(choice=choice, error=error)
+    svc = JevSelector(SimpleNamespace(plugin_config=config(), context=ctx))
     call = svc.select([("a.png", {})], history=[], user_message="用户", reply="回复")
     if expected == "error":
         with pytest.raises(JevSelectionError):
@@ -251,11 +217,18 @@ async def test_response_and_failure_contract(
 
 
 @pytest.mark.asyncio
-async def test_empty_candidates_and_cancellation(monkeypatch):
-    captured = install_http(monkeypatch, error=asyncio.CancelledError())
-    svc = JevSelector(SimpleNamespace(plugin_config=config()))
+async def test_missing_decision_service_raises():
+    svc = JevSelector(SimpleNamespace(plugin_config=config(), context=SimpleNamespace(decision=None)))
+    with pytest.raises(JevSelectionError):
+        await svc.select([("a.png", {})], history=[], user_message="用户", reply="回复")
+
+
+@pytest.mark.asyncio
+async def test_empty_candidates_and_cancellation():
+    ctx = decision_context(error=asyncio.CancelledError())
+    svc = JevSelector(SimpleNamespace(plugin_config=config(), context=ctx))
     assert await svc.select([], history=[], user_message="", reply="") is None
-    assert not captured
+    ctx.decision.choose.assert_not_awaited()
     with pytest.raises(asyncio.CancelledError):
         await svc.select([("a", {})], history=[], user_message="", reply="")
 
@@ -298,31 +271,6 @@ async def test_history_uses_current_session():
     manager.get_conversation.assert_awaited_once_with("session-a", "cid")
     manager.get_conversation.side_effect = RuntimeError()
     assert await svc.get_history(SimpleNamespace(unified_msg_origin="session-a")) == []
-
-
-@pytest.mark.asyncio
-async def test_framework_decision_provider_used_when_typesafe_key_is_empty():
-    decision = SimpleNamespace(
-        choose=AsyncMock(return_value=SimpleNamespace(choice="m01"))
-    )
-    ctx = SimpleNamespace(
-        decision=decision,
-        provider_manager=SimpleNamespace(curr_decision_provider_inst=object()),
-    )
-    cfg = config(typesafe_api_key="")
-    assert JevSelector.enabled(cfg, ctx) is True
-    svc = JevSelector(SimpleNamespace(plugin_config=cfg, context=ctx))
-    selected = await svc.select(
-        [("/a.png", {"category": "happy", "desc": "笑", "tags": ["笑"], "scenes": []})],
-        history=[],
-        user_message="哈哈",
-        reply="笑死",
-    )
-    assert selected == "/a.png"
-    decision.choose.assert_awaited_once()
-    args, kwargs = decision.choose.await_args
-    assert "m01" in args[1] and "none" in args[1]
-    assert "candidates" in kwargs["state"]
 
 
 def build_ranking(tmp_path):
@@ -427,6 +375,7 @@ async def test_sender_routes_preserve_llm_and_abstention(mode, result, fail, exp
         selector.select_emoji_with_jev.side_effect = JevSelectionError("timeout")
     plugin = SimpleNamespace(
         plugin_config=cfg,
+        context=decision_context(),
         enable_natural_emotion_analysis=True,
         emotion_analyzer=analyzer,
         meme_selector=selector,
@@ -457,16 +406,18 @@ async def test_sender_routes_preserve_llm_and_abstention(mode, result, fail, exp
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("choice", ["m02", "none"])
-@pytest.mark.parametrize("model_id,expected_model", [
-    ("", "jev-latest"), ("typesafe/jev", "typesafe/jev"),
+@pytest.mark.parametrize("provider_id,expected_provider_id", [
+    ("", None), ("jev-custom", "jev-custom"),
 ])
-async def test_rank_http_decision_to_sender(
-    tmp_path, monkeypatch, choice, model_id, expected_model,
+async def test_rank_decision_to_sender(
+    tmp_path, choice, provider_id, expected_provider_id,
 ):
-    captured = install_http(monkeypatch, answer(choice))
+    ctx = decision_context(choice=choice)
     svc, idx, strategy, scope = build_ranking(tmp_path)
     plugin = SimpleNamespace(
-        plugin_config=config(typesafe_model_id=model_id), enable_natural_emotion_analysis=True,
+        plugin_config=config(jev_provider_id=provider_id),
+        context=ctx,
+        enable_natural_emotion_analysis=True,
         is_send_enabled_for_event=lambda event: True,
         emotion_analyzer=SimpleNamespace(analyze_for_reply=AsyncMock()),
     )
@@ -489,8 +440,12 @@ async def test_rank_http_decision_to_sender(
     engine.mark_auto_emoji_sent = AsyncMock()
     event = llm_event(engine, "终于下班了")
     await engine.async_analyze_and_send_emoji(event, "终于下班了", [], user_message="下班啦")
-    assert len(captured["json"]["questions"]["meme"]["criteria"]) == 11
-    assert captured["json"]["model"] == expected_model
+    args, kwargs = ctx.decision.choose.await_args
+    assert len(args[1]) == 11
+    if expected_provider_id is None:
+        assert "provider_id" not in kwargs
+    else:
+        assert kwargs["provider_id"] == expected_provider_id
     plugin.emotion_analyzer.analyze_for_reply.assert_not_awaited()
     if choice == "m02":
         selector.send_emoji_with_text.assert_awaited_once_with(event, list(idx)[1], "终于下班了")
@@ -501,25 +456,36 @@ async def test_rank_http_decision_to_sender(
 
 
 def test_backend_config_defaults_match_schema():
-    from pathlib import Path
-
-    schema = json.loads((Path(__file__).parents[1] / "_conf_schema.json").read_text(encoding="utf-8"))
-    for key in ("enable_jev", "typesafe_api_key", "typesafe_api_base_url", "typesafe_model_id"):
+    root = Path(__file__).parents[1]
+    schema = json.loads((root / "_conf_schema.json").read_text(encoding="utf-8"))
+    for key in ("enable_jev", "jev_provider_id"):
         assert schema[key]["default"] == PluginConfig.model_fields[key].default
     assert schema["enable_jev"]["default"] is False
     assert schema["enable_jev"]["type"] == "bool"
-    assert schema["typesafe_model_id"]["type"] == "string"
-    assert schema["typesafe_model_id"]["default"] == ""
-    assert schema["typesafe_model_id"]["condition"] == {
+    assert schema["jev_provider_id"]["type"] == "string"
+    assert schema["jev_provider_id"]["default"] == ""
+    assert schema["jev_provider_id"]["condition"] == {
         "show_advanced_settings": True, "enable_jev": True,
     }
+    for removed in (
+        "emotion_backend",
+        "typesafe_api_key",
+        "typesafe_api_base_url",
+        "typesafe_model_id",
+    ):
+        assert removed not in schema
     for locale in ("zh-CN", "en-US", "ru-RU"):
         messages = json.loads(
-            (Path(__file__).parents[1] / ".astrbot-plugin" / "i18n" / f"{locale}.json")
-            .read_text(encoding="utf-8")
+            (root / ".astrbot-plugin" / "i18n" / f"{locale}.json").read_text(encoding="utf-8")
         )
-        model_field = messages["config"]["typesafe_model_id"]
-        assert model_field["description"]
-        assert "jev-latest" in model_field["hint"]
-        assert "typesafe/jev" in model_field["hint"]
-    assert "emotion_backend" not in schema
+        cfg_messages = messages["config"]
+        assert cfg_messages["enable_jev"]["description"]
+        assert cfg_messages["enable_jev"]["hint"]
+        assert cfg_messages["jev_provider_id"]["description"]
+        assert cfg_messages["jev_provider_id"]["hint"]
+        for removed in (
+            "typesafe_api_key",
+            "typesafe_api_base_url",
+            "typesafe_model_id",
+        ):
+            assert removed not in cfg_messages

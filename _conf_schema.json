@@ -234,36 +234,17 @@
     "description": "启用 JEV 选图",
     "type": "bool",
     "default": false,
-    "hint": "需同时开启上方“用模型理解对话语境”。未勾选时使用传统 LLM；勾选后由 JEV 从最多 10 张粗筛候选中选图。默认使用官方接口和 jev-latest 模型，也可在下方配置可信的 API Base URL 和 JEV 模型 ID。会发送候选元数据、最近约 3 轮文本及本轮对话；选择 none 时不发送，缺少 key 或调用失败时回退 LLM。",
+    "hint": "需同时开启上方“用模型理解对话语境”。未勾选时使用传统 LLM；勾选后复用 AstrBot「模型提供商 → 判断」中配置的判断模型（System One / OpenAI Decisions）从最多 10 张粗筛候选中选图。会发送候选元数据、最近约 3 轮文本及本轮对话；选择 none 时不发送，未配置判断模型或调用失败时回退 LLM。",
     "condition": {
       "show_advanced_settings": true,
       "enable_natural_emotion_analysis": true
     }
   },
-  "typesafe_api_key": {
-    "description": "TypeSafe API Key",
+  "jev_provider_id": {
+    "description": "JEV 判断模型 ID（可留空）",
     "type": "string",
     "default": "",
-    "hint": "在 console.typesafe.ai 创建。留空时若 AstrBot 已在「模型提供商 → 判断」配置判断模型（System One / OpenAI Decisions），将自动复用框架判断模型；均未配置时回退传统 LLM。",
-    "condition": {
-      "enable_jev": true
-    }
-  },
-  "typesafe_api_base_url": {
-    "description": "TypeSafe API Base URL",
-    "type": "string",
-    "default": "https://api.typesafe.ai",
-    "hint": "默认使用 TypeSafe 官方 API。通常只填写到域名；也兼容以 /v1 结尾或完整的 /v1/systemone 地址。API Key 会发送到此地址，请仅配置可信服务。",
-    "condition": {
-      "show_advanced_settings": true,
-      "enable_jev": true
-    }
-  },
-  "typesafe_model_id": {
-    "description": "JEV 模型 ID",
-    "type": "string",
-    "default": "",
-    "hint": "留空使用默认模型 jev-latest。兼容代理可填写其要求的模型 ID，例如 Command Code 使用 typesafe/jev。",
+    "hint": "留空自动使用 AstrBot「模型提供商 → 判断」中当前的默认判断模型。如需指定其他判断模型，请填写对应提供商 ID（当前 AstrBot 插件配置暂不支持判断模型下拉选择）。未配置判断模型或调用失败时回退传统 LLM。",
     "condition": {
       "show_advanced_settings": true,
       "enable_jev": true

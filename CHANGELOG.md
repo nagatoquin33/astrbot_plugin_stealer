@@ -7,10 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.2] - 2026-12-19
+
+### changed
+- JEV 选图改为纯复用 AstrBot 内置判断模型服务（`context.decision.choose`），不再维护独立的 TypeSafe HTTP 直连请求、代理或模型配置（[#130](https://github.com/nagatoquin33/astrbot_plugin_stealer/issues/130)）。
+- 新增可选配置 `jev_provider_id`（留空默认复用 AstrBot「模型提供商 → 判断」中当前的默认判断模型，填写可指定其他判断提供商 ID）。
+- 同步更新 `_conf_schema.json`、三语 i18n 文案与中英文 README，消除“TypeSafe API Key 必填”的误导。
+
+### removed
+- 移除旧的直连配置项 `typesafe_api_key`、`typesafe_api_base_url`、`typesafe_model_id` 及对应直连代码和代理测试；历史配置文件中的旧字段会被自动忽略。
+
 ## [3.3.1] - 2026-12-03
 
 ### added
-- 支持飞书（Lark）图片收录和回发。开启 `lark_steal_images` 后，飞书普通图片可进入自动收录流程，回发使用图片消息。
+- 支持飞书（Lark）图片收录和回发。自动收录默认关闭，开启 `lark_steal_images` 后可收录普通图片与富文本中的图片，沿用现有收录和审核规则。表情以图片消息回发，原生贴纸下载仍受飞书平台接口限制（[#129](https://github.com/nagatoquin33/astrbot_plugin_stealer/pull/129)）。
 
 ## [3.3.0] - 2026-12-02
 

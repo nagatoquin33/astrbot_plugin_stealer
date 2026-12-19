@@ -188,13 +188,11 @@ All public settings can be changed in the AstrBot admin panel. Defaults below ma
 |:---|:---|:---|
 | **Understand conversation context with a model** | `true` | Extract sticker usage scenes from your reply and the user message; if no model is set, the current session model is used. Adds model calls; disabled mode uses local matching |
 | **Context understanding model (optional)** | `""` | Leave blank to use the current session model; a fast text model is enough, and JEV in advanced settings can replace this step |
-| **Enable JEV selection** | `false` | Turned on together with "Understand conversation context with a model", JEV picks from the top 10 pre-filtered candidates; otherwise the traditional LLM path is kept |
-| **TypeSafe API Key** | `""` | Create one at console.typesafe.ai; a missing key or a failed JEV call falls back to the traditional LLM |
-| **TypeSafe API Base URL** | `https://api.typesafe.ai` | The official API by default; trusted compatible proxies are accepted, and the API key is sent to this address |
-| **JEV model ID** (`typesafe_model_id`) | `""` | Leave blank or whitespace-only for `jev-latest`; surrounding whitespace is trimmed. Compatible proxies can use their required model ID, such as `typesafe/jev` for Command Code |
+| **Enable JEV selection** | `false` | Turned on together with "Understand conversation context with a model", reuses a decision provider configured in AstrBot under "Providers → Decision" (System One / OpenAI Decisions) to pick from the top 10 pre-filtered candidates; otherwise the traditional LLM path is kept |
+| **JEV decision provider ID (optional)** (`jev_provider_id`) | `""` | Leave blank to reuse AstrBot's default decision provider; enter a specific provider instance ID to override. Falls back to the traditional LLM when unconfigured or on failure |
 | **Emotion analysis prompt** | `""` | Leave blank for the bundled context prompt; supports `{emotion_list}`, `{llm_reply}`, and `{user_message}` |
 
-JEV requests use the HTTP/HTTPS proxy settings AstrBot writes to the environment and respect the `no_proxy` bypass list. No separate network proxy setting is needed in the plugin.
+JEV reuses AstrBot's built-in decision provider directly (API Base URL, API key, model ID, and proxy settings are managed in AstrBot). Legacy direct-call settings (`typesafe_api_key`, `typesafe_api_base_url`, and `typesafe_model_id`) have been removed and are safely ignored if still present in old config files.
 
 </details>
 
