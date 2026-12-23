@@ -135,9 +135,46 @@ class MemeSmartSelectService:
                 recalled.setdefault(canon, path)
                 fusion_scores[canon] = fusion_scores.get(canon, 0.0) + 1.0 / (60 + rank)
 
-        _add(self._overlay_recall_paths(idx, context_text, event, self.SMART_OVERLAY_RECALL_LIMIT))
-        _add(self._character_recall_paths(idx, context_text, event, self.SMART_OVERLAY_RECALL_LIMIT))
-        _add(self._scene_recall_paths(idx, context_text, event, self.SMART_OVERLAY_RECALL_LIMIT))
+        def literal_recall():
+            signature = getattr(idx, "signature", None)
+            if signature is None:
+                _add(self._overlay_recall_paths(idx, context_text, event, self.SMART_OVERLAY_RECALL_LIMIT))
+                _add(self._character_recall_paths(idx, context_text, event, self.SMART_OVERLAY_RECALL_LIMIT))
+                _add(self._scene_recall_paths(idx, context_text, event, self.SMART_OVERLAY_RECALL_LIMIT))
+                return None
+            cache = getattr(self, "_literal_cache", None)
+            if not cache or cache[0] != signature:
+                phrases = {"overlay_text": [], "scenes": []}
+                characters = {}
+                for path, data in idx.items():
+                    key = normalize_character_key(data.get("character"))
+                    if key:
+                        characters.setdefault(key, []).append(path)
+                    for field, entries in phrases.items():
+                        values = [str(data.get(field) or "")] if field == "overlay_text" else parse_tags(data.get(field, []))
+                        pieces = tuple(piece for value in values
+                                       for text in (value.lower().strip(),)
+                                       for piece in (text, *re.split(r"[\s,，。！？!?、~～]+", text))
+                                       if len(piece) >= 2)
+                        if pieces:
+                            entries.append((path, pieces))
+                cache = self._literal_cache = signature, phrases, characters
+            _, phrases, characters = cache
+            query = context_text.lower()
+            def take(entries):
+                hits = []
+                for path, terms in entries:
+                    if any(len(term) >= 2 and term in query for term in terms) and self._scope_service._is_entry_allowed_for_event(idx[path], event):
+                        hits.append(path)
+                        if len(hits) >= self.SMART_OVERLAY_RECALL_LIMIT:
+                            break
+                _add(hits)
+            take(phrases["overlay_text"])
+            take((path, self._character_names(idx[path])) for paths in characters.values() for path in paths)
+            take(phrases["scenes"])
+            return characters
+
+        buckets = await asyncio.to_thread(literal_recall)
 
         if self._is_embedding_ready() and context_text.strip():
             try:
@@ -194,7 +231,8 @@ class MemeSmartSelectService:
 
         active_character = self._scope_service.active_character(event)
         if active_character:
-            matching = [path for path, data in idx.items()
+            items = idx.items() if buckets is None else ((p, idx[p]) for p in buckets.get(active_character, []))
+            matching = [path for path, data in items
                         if isinstance(data, dict)
                         and normalize_character_key(data.get("character")) == active_character
                         and self._scope_service._is_entry_allowed_for_event(data, event)
@@ -293,133 +331,140 @@ class MemeSmartSelectService:
             if not recalled_paths:
                 return []
 
-            for file_path in recalled_paths:
-                data = idx.get(file_path) or idx.get(canonicalize_path(file_path))
-                if not isinstance(data, dict):
-                    continue
-                item_category = entry_category(data)
-                tags = parse_tags(data.get("tags", []))
-                scenes = parse_tags(data.get("scenes", []))
-                overlay = str(data.get("overlay_text") or "")
-                if overlay and (_has_negation_prefix(context_lower, overlay.lower()) or any(
-                    _has_negation_prefix(overlay.lower(), token) for token in context_lower.split()
-                )):
-                    continue
-                entry_text = " ".join(
-                    [overlay, item_category, str(data.get("desc", "") or "")] + tags + scenes
-                )
-                entry_tokens = tokenize_for_bm25(entry_text)
-                fast_score = 0.0
-                if query_token_set and entry_tokens:
-                    overlap = query_token_set & set(entry_tokens)
-                    if overlap:
-                        fast_score = len(overlap) / max(1, len(query_token_set))
-                desc, tag_words, scene_words, _, _ = prepare_entry_text_features(
-                    item_category,
-                    str(data.get("desc", "")),
-                    tuple(tags),
-                    tuple(scenes),
-                    str(data.get("overlay_text") or ""),
-                    str(data.get("character") or ""),
-                )
-                desc_score = calculate_hybrid_similarity(context_text, desc)
-                if desc_score < 0.25:
-                    desc_words = _extract_words(desc)
-                    overlap = context_words & desc_words
-                    bigram_hits = sum(1 for w in overlap if len(w) >= 2)
-                    boost = bigram_hits * 0.25
-                    if boost > 0:
-                        desc_score = max(desc_score, min(1.0, boost))
+            feedback = {}
+            if getattr(getattr(self.plugin, "plugin_config", None), "enable_reaction_feedback", False):
+                feedback = await asyncio.to_thread(self.plugin.db_service.feedback_scores, recalled_paths)
 
-                tag_score = 0.0
-                if tags:
-                    matched_tags = sum(1 for tag in tags if tag in context_lower)
-                    tag_score = min(1.0, matched_tags / max(len(tags), 1))
-                    if any(len(word) >= 2 for word in context_words & tag_words):
-                        tag_score = min(1.0, tag_score + 0.3)
+            def score():
+                for file_path in recalled_paths:
+                    data = idx.get(file_path) or idx.get(canonicalize_path(file_path))
+                    if not isinstance(data, dict):
+                        continue
+                    item_category = entry_category(data)
+                    tags = parse_tags(data.get("tags", []))
+                    scenes = parse_tags(data.get("scenes", []))
+                    overlay = str(data.get("overlay_text") or "")
+                    if overlay and (_has_negation_prefix(context_lower, overlay.lower()) or any(
+                        _has_negation_prefix(overlay.lower(), token) for token in context_lower.split()
+                    )):
+                        continue
+                    entry_text = " ".join(
+                        [overlay, item_category, str(data.get("desc", "") or "")] + tags + scenes
+                    )
+                    entry_tokens = tokenize_for_bm25(entry_text)
+                    fast_score = 0.0
+                    if query_token_set and entry_tokens:
+                        overlap = query_token_set & set(entry_tokens)
+                        if overlap:
+                            fast_score = len(overlap) / max(1, len(query_token_set))
+                    desc, tag_words, scene_words, _, _ = prepare_entry_text_features(
+                        item_category,
+                        str(data.get("desc", "")),
+                        tuple(tags),
+                        tuple(scenes),
+                        str(data.get("overlay_text") or ""),
+                        str(data.get("character") or ""),
+                    )
+                    desc_score = calculate_hybrid_similarity(context_text, desc)
+                    if desc_score < 0.25:
+                        desc_words = _extract_words(desc)
+                        overlap = context_words & desc_words
+                        bigram_hits = sum(1 for w in overlap if len(w) >= 2)
+                        boost = bigram_hits * 0.25
+                        if boost > 0:
+                            desc_score = max(desc_score, min(1.0, boost))
 
-                scene_score = 0.0
-                if scenes:
-                    matched_scenes = sum(1 for scene in scenes if scene in context_lower)
-                    scene_score = min(1.0, matched_scenes / max(len(scenes), 1))
-                    scene_phrases = {word for word in scene_words if len(word) >= 2}
-                    scene_hits = scene_phrases & context_words
-                    if scene_hits:
-                        scene_score = max(scene_score, 0.35 + 0.65 * len(scene_hits) / len(scene_phrases))
+                    tag_score = 0.0
+                    if tags:
+                        matched_tags = sum(1 for tag in tags if tag in context_lower)
+                        tag_score = min(1.0, matched_tags / max(len(tags), 1))
+                        if any(len(word) >= 2 for word in context_words & tag_words):
+                            tag_score = min(1.0, tag_score + 0.3)
 
-                overlay = str(data.get("overlay_text") or "").strip().lower()
-                overlay_score = 0.0
-                if overlay:
-                    if overlay in context_lower:
-                        overlay_score = 1.0
+                    scene_score = 0.0
+                    if scenes:
+                        matched_scenes = sum(1 for scene in scenes if scene in context_lower)
+                        scene_score = min(1.0, matched_scenes / max(len(scenes), 1))
+                        scene_phrases = {word for word in scene_words if len(word) >= 2}
+                        scene_hits = scene_phrases & context_words
+                        if scene_hits:
+                            scene_score = max(scene_score, 0.35 + 0.65 * len(scene_hits) / len(scene_phrases))
+
+                    overlay = str(data.get("overlay_text") or "").strip().lower()
+                    overlay_score = 0.0
+                    if overlay:
+                        if overlay in context_lower:
+                            overlay_score = 1.0
+                        else:
+                            pieces = [
+                                piece
+                                for piece in re.split(r"[\s,，。！？!?、~～]+", overlay)
+                                if len(piece) >= 2
+                            ]
+                            hits = sum(1 for piece in pieces if piece in context_lower)
+                            if hits:
+                                overlay_score = min(1.0, hits / max(len(pieces), 1) + 0.35)
+
+                    entry_emotions = set(parse_tags(data.get("emotions", [])))
+                    if not entry_emotions and item_category:
+                        entry_emotions = {item_category}
+                    if item_category in allowed_categories or (entry_emotions & allowed_categories):
+                        category_bonus = 0.04
                     else:
-                        pieces = [
-                            piece
-                            for piece in re.split(r"[\s,，。！？!?、~～]+", overlay)
-                            if len(piece) >= 2
-                        ]
-                        hits = sum(1 for piece in pieces if piece in context_lower)
-                        if hits:
-                            overlay_score = min(1.0, hits / max(len(pieces), 1) + 0.35)
-
-                entry_emotions = set(parse_tags(data.get("emotions", [])))
-                if not entry_emotions and item_category:
-                    entry_emotions = {item_category}
-                if item_category in allowed_categories or (entry_emotions & allowed_categories):
-                    category_bonus = 0.04
-                else:
-                    category_bonus = 0.0
-                use_count_bonus = min(0.02, int(data.get("use_count", 0) or 0) * 0.002)
-                bm25_bonus = fast_score * self.SMART_BM25_BONUS_WEIGHT
-                favorite_bonus = 0.04 if data.get("is_favorite") else 0.0
-                character_score = self._character_match_score(context_lower, data)
-                embedding_bonus = embedding_paths.get(
-                    canonicalize_path(file_path), 0.0
-                ) * 0.25
-                base_score = (
-                    overlay_score * 0.28
-                    + desc_score * 0.18
-                    + tag_score * 0.05
-                    + scene_score * 0.25
-                    + character_score * 0.24
-                    + bm25_bonus
-                    + embedding_bonus
-                )
-
-                if base_score < 0.08:
-                    continue
-
-                punctuation_bonus = max(
-                    ((emotion_weights or {}).get(emotion, 0.0)
-                     for emotion in entry_emotions | {item_category}), default=0.0,
-                )
-
-                canon_path = canonicalize_path(file_path)
-                history_penalty = self._selection_strategy._calculate_recent_penalty(item_category, canon_path) if penalize_recent else 0.0
-
-                active_character = self._scope_service.active_character(event)
-                persona_bonus = 0.08 if active_character and normalize_character_key(data.get("character")) == active_character else 0.0
-                final_score = max(
-                    0.0, base_score + category_bonus + use_count_bonus
-                    + favorite_bonus + punctuation_bonus + persona_bonus - history_penalty,
-                )
-                if final_score > 0.08:
-                    candidates.append(
-                        (
-                            file_path,
-                            final_score,
-                            desc_score,
-                            tag_score,
-                            scene_score,
-                            item_category,
-                        )
+                        category_bonus = 0.0
+                    use_count_bonus = min(0.02, int(data.get("use_count", 0) or 0) * 0.002)
+                    bm25_bonus = fast_score * self.SMART_BM25_BONUS_WEIGHT
+                    favorite_bonus = 0.04 if data.get("is_favorite") else 0.0
+                    character_score = self._character_match_score(context_lower, data)
+                    embedding_bonus = embedding_paths.get(
+                        canonicalize_path(file_path), 0.0
+                    ) * 0.25
+                    base_score = (
+                        overlay_score * 0.28
+                        + desc_score * 0.18
+                        + tag_score * 0.05
+                        + scene_score * 0.25
+                        + character_score * 0.24
+                        + bm25_bonus
+                        + embedding_bonus
                     )
 
-            if not candidates:
-                return []
+                    if base_score < 0.08:
+                        continue
 
-            candidates.sort(key=lambda item: item[1], reverse=True)
-            return candidates
+                    punctuation_bonus = max(
+                        ((emotion_weights or {}).get(emotion, 0.0)
+                         for emotion in entry_emotions | {item_category}), default=0.0,
+                    )
+
+                    canon_path = canonicalize_path(file_path)
+                    history_penalty = self._selection_strategy._calculate_recent_penalty(item_category, canon_path) if penalize_recent else 0.0
+
+                    active_character = self._scope_service.active_character(event)
+                    persona_bonus = 0.08 if active_character and normalize_character_key(data.get("character")) == active_character else 0.0
+                    final_score = max(
+                        0.0, base_score + category_bonus + use_count_bonus
+                        + favorite_bonus + punctuation_bonus + persona_bonus - history_penalty,
+                    )
+                    if final_score > 0.08:
+                        candidates.append(
+                            (
+                                file_path,
+                                final_score + feedback.get(file_path, 0) * 0.005,
+                                desc_score,
+                                tag_score,
+                                scene_score,
+                                item_category,
+                            )
+                        )
+
+                if not candidates:
+                    return []
+
+                candidates.sort(key=lambda item: item[1], reverse=True)
+                return candidates
+
+            return await asyncio.to_thread(score)
         except Exception as e:
             logger.error(f"智能候选评分失败: {e}")
             return []
@@ -528,47 +573,8 @@ class MemeSmartSelectService:
         if get_event_platform_name(event) != "telegram":
             return False
 
-        client = getattr(event, "client", None)
-        if client is None or not hasattr(client, "send_sticker"):
-            return False
-
-        if not emoji_path or not os.path.exists(emoji_path):
-            return False
-
-        chat_id = ""
-        try:
-            chat_id = str(event.get_group_id() or "").strip()
-        except Exception:
-            chat_id = ""
-        if not chat_id:
-            try:
-                chat_id = str(event.get_sender_id() or "").strip()
-            except Exception:
-                chat_id = ""
-        if not chat_id:
-            return False
-
-        message_thread_id = None
-        if "#" in chat_id:
-            chat_id, thread_part = chat_id.split("#", 1)
-            thread_part = str(thread_part or "").strip()
-            if thread_part:
-                try:
-                    message_thread_id = int(thread_part)
-                except Exception:
-                    message_thread_id = thread_part
-
-        payload = {"chat_id": chat_id, "sticker": emoji_path}
-        if message_thread_id is not None:
-            payload["message_thread_id"] = message_thread_id
-
-        try:
-            await client.send_sticker(**payload)
-            logger.debug(f"[Stealer] Telegram 已按贴纸发送: {emoji_path}")
-            return True
-        except Exception as e:
-            logger.debug(f"[Stealer] Telegram 贴纸发送失败，将回退图片发送: {e}")
-            return False
+        from ..platforms.telegram import TelegramBackend
+        return bool(await TelegramBackend().send_emoji(event, {"path": emoji_path}))
 
     def _should_send_file_directly(self, event: AstrMessageEvent) -> bool:
         """Prefer local file sends when GIF coercion is disabled and the adapter is friendly."""
@@ -625,6 +631,15 @@ class MemeSmartSelectService:
     async def send_emoji_message(self, event: AstrMessageEvent, emoji_path: str) -> str | None:
         """Send a single emoji using the fastest compatible path."""
         event = unwrap_event(event)
+        from ..platforms.registry import backend_for
+        backend = backend_for(event)
+        if backend.name == "qq_official":
+            receipt = await backend.send_emoji(event, {
+                "path": emoji_path, "db": self.plugin.db_service,
+                "cache": getattr(self.plugin.plugin_config, "qqofficial_media_cache_enabled", True),
+            }, reply_to_trigger=getattr(event, "_stealer_quote", False))
+            if receipt:
+                return receipt.mode
         if await self._try_send_telegram_sticker(event, emoji_path):
             return "telegram_sticker"
 

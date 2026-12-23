@@ -1,5 +1,6 @@
 """表情包管理命令：负责表情包的 list、delete、blacklist、scope 操作。"""
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +38,7 @@ class ImageManagementCommand:
         category: str = "",
         limit: str = "10",
         page: str = "1",
+        mode: str = "",
     ):
         """列出表情包，支持按分类筛选。
 
@@ -85,10 +87,10 @@ class ImageManagementCommand:
         # 使用数据库分页查询，避免全量加载
         db_service = self.plugin.db_service
         cat_filter = category if category else None
-        rows, total_filtered, _category_counts = db_service.get_emojis_paginated(
+        rows, total_filtered, _category_counts = await asyncio.to_thread(db_service.get_emojis_paginated,
             page=page_num, page_size=per_page, category=cat_filter, sort_order="newest"
         )
-        total_all = db_service.count_total()
+        total_all = await asyncio.to_thread(db_service.count_total)
 
         if total_all == 0:
             yield event.plain_result("暂无表情包数据")
@@ -97,20 +99,20 @@ class ImageManagementCommand:
         total_pages = max(1, (total_filtered + per_page - 1) // per_page)
         if page_num > total_pages:
             page_num = total_pages
-            rows, total_filtered, _category_counts = db_service.get_emojis_paginated(
+            rows, total_filtered, _category_counts = await asyncio.to_thread(db_service.get_emojis_paginated,
                 page=page_num,
                 page_size=per_page,
                 category=cat_filter,
                 sort_order="newest",
             )
-        indexes = self._existing_path_indexes(db_service)
+        indexes = await asyncio.to_thread(self._existing_path_indexes, db_service)
 
         # 构建展示列表，标记文件是否存在
         display_images = []
         missing_count = 0
         for row in rows:
             img_path = row.get("path", "")
-            file_exists = Path(img_path).exists()
+            file_exists = await asyncio.to_thread(Path(img_path).exists)
             if not file_exists:
                 missing_count += 1
             display_images.append({
@@ -135,6 +137,17 @@ class ImageManagementCommand:
             yield event.plain_result(f"分类 '{category}' 中暂无表情包")
             return
 
+        if mode == "card" and event.get_platform_name() == "aiocqhttp":
+            from ..platforms.onebot import send_cards
+            try:
+                await send_cards(event, display_images)
+                return
+            except TimeoutError:
+                yield event.plain_result("合并转发回执超时，请检查聊天记录。")
+                return
+            except Exception as exc:
+                if "timeout" in str(exc).lower():
+                    return
         # 渲染输出
         if getattr(self.plugin, "image_render_service", None):
             if event.get_platform_name() == "aiocqhttp":
@@ -162,6 +175,12 @@ class ImageManagementCommand:
             )
             if file_path:
                 if event.get_platform_name() != "aiocqhttp":
+                    menu = getattr(self.plugin, "menu_commands", None)
+                    if menu and menu.supports_buttons(event):
+                        from .qq_review import list_keyboard
+                        await event.send(event.make_result().file_image(file_path))
+                        await list_keyboard(menu, event, category, per_page, page_num, total_pages)
+                        return
                     yield event.make_result().file_image(file_path).stop_event()
                     return
 

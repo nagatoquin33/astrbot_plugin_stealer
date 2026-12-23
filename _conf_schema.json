@@ -91,16 +91,96 @@
     "options": [
       "all_images",
       "cdn_only",
-      "gif_only"
+      "gif_only",
+      "smart"
     ],
     "labels": [
       "所有图片按表情收录",
       "仅收录表情 CDN 特征",
-      "仅收录 GIF 格式"
+      "仅收录 GIF 格式",
+      "智能识别（CDN、GIF 或小尺寸图片）"
     ],
-    "hint": "QQ_Official 平台的大表情/表情包是普通图片附件，无 OneBot 的 sub_type 标记。默认仅收录带表情 CDN 特征的图片（如商城表情）；可选全部收录，或仅收录 GIF。",
+    "hint": "QQ_Official 平台的大表情/表情包是普通图片附件，无 OneBot 的 sub_type 标记。默认仅收录带表情 CDN 特征的图片（如商城表情）；智能模式还会依据附件类型和尺寸筛选。",
     "condition": {
       "steal_meme": true
+    }
+  },
+  "qqofficial_markdown_media_enabled": {
+    "description": "官机 Markdown 图片与按钮同屏（需权限）",
+    "type": "bool",
+    "default": false,
+    "condition": {
+      "show_advanced_settings": true
+    }
+  },
+  "qqofficial_media_cache_enabled": {
+    "description": "复用 QQ 官机富媒体缓存",
+    "type": "bool",
+    "default": true,
+    "condition": {
+      "show_advanced_settings": true
+    }
+  },
+  "onebot_transport_mode": {
+    "hint": "auto 和 base64 均使用 Base64 传输普通图片。仅 file_uri 尝试本地直传，要求协议端能访问相同路径。",
+    "description": "OneBot 图片传输（共享文件系统时可选 file_uri）",
+    "type": "string",
+    "default": "auto",
+    "condition": {
+      "show_advanced_settings": true
+    },
+    "options": [
+      "auto",
+      "file_uri",
+      "base64"
+    ]
+  },
+  "onebot_prefer_mface_replay": {
+    "description": "优先回放 QQ 商城表情",
+    "type": "bool",
+    "default": true,
+    "condition": {
+      "show_advanced_settings": true
+    }
+  },
+  "onebot_typing_enabled": {
+    "description": "SnowLuma 私聊延迟发图时显示正在输入",
+    "type": "bool",
+    "default": false,
+    "condition": {
+      "show_advanced_settings": true
+    }
+  },
+  "onebot_dynamic_summary": {
+    "description": "以图上文字作为 QQ 表情摘要",
+    "type": "bool",
+    "default": false,
+    "condition": {
+      "show_advanced_settings": true
+    }
+  },
+  "enable_emoji_reaction_fallback": {
+    "description": "自动发图冷却时允许消息表态",
+    "type": "bool",
+    "default": false,
+    "condition": {
+      "show_advanced_settings": true
+    }
+  },
+  "enable_reaction_feedback": {
+    "description": "使用 QQ 消息表态调整表情排序",
+    "type": "bool",
+    "default": false,
+    "condition": {
+      "show_advanced_settings": true
+    }
+  },
+  "reply_quote_on_interleaved_chat": {
+    "description": "延迟发图遇到插话时引用原消息",
+    "type": "bool",
+    "default": false,
+    "condition": {
+      "show_advanced_settings": true
     }
   },
   "lark_steal_images": {

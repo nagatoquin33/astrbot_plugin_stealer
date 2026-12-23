@@ -26,6 +26,8 @@ class PanelSession:
     event: Any
     expiry: asyncio.TimerHandle | None = None
     busy: bool = False
+    pending: tuple | None = None
+    pagination: tuple | None = None
     sent: set[str] = field(default_factory=set)
     handled: set[str] = field(default_factory=set)
 
@@ -143,12 +145,13 @@ class MemeMenuCommand:
 
     async def _visible_index(self, event: Any) -> dict:
         await prepare_persona_scope(self.plugin, event)
-        index = await asyncio.to_thread(self.plugin.db_service.get_index_cache_readonly)
+        db = self.plugin.db_service
+        index = await asyncio.to_thread(getattr(db, "get_readonly_index_view", db.get_index_cache_readonly))
 
         def visible():
             return {
                 path: data for path, data in index.items()
-                if Path(path).is_file() and self._scope_service._is_entry_allowed_for_event(data, event)
+                if self._scope_service._is_entry_allowed_for_event(data, event)
             }
 
         return await asyncio.to_thread(visible)
@@ -179,15 +182,33 @@ class MemeMenuCommand:
         character = self._scope_service.active_character(event)
         if character:
             preferred = [path for path in paths if normalize_character_key(index[path].get("character")) == character]
-            paths = preferred or paths
-        await self._send_path(event, session, secrets.choice(paths))
+        else:
+            preferred = []
+        for pool in (preferred, paths):
+            while pool:
+                path = secrets.choice(pool)
+                if await asyncio.to_thread(Path(path).is_file):
+                    await self._send_path(event, session, path)
+                    return
+                pool.remove(path)
+        await event.send(event.plain_result("当前会话暂无可用表情。"))
 
     async def execute_action(self, event: Any, token: str, action: str, session: PanelSession) -> None:
         spec = PANEL_ACTIONS[action]
         if spec.admin and not self.current_admin(event):
             await event.send(event.plain_result("当前账号已无管理员权限，操作未执行。"))
             return
-        if action in {"overview", "settings", "maintenance"}:
+        if action in {"approve", "reject", "block", "skip"}:
+            from .qq_review import decide
+            await decide(self, event, token, action, session)
+        elif action in {"prev", "next"} and session.pagination:
+            category, size, page, pages = session.pagination
+            page = max(1, min(pages, page + (1 if action == "next" else -1)))
+            async for result in self.plugin.image_commands.list_images(event, category, str(size), str(page)):
+                await event.send(result)
+        elif action in {"prev", "next"}:
+            return
+        elif action in {"overview", "settings", "maintenance"}:
             await self.show_panel(event, action)
         elif action == "random":
             await self._random_send(event, session)
@@ -208,7 +229,16 @@ class MemeMenuCommand:
             await event.send(event.plain_result("这张表情已移除或不允许在当前会话发送，请重新随机。"))
             return
         try:
-            mode = await self.plugin.meme_selector.send_emoji_message(event, path)
+            mode = None
+            if self.supports_buttons(event) and getattr(self.plugin.plugin_config, "qqofficial_markdown_media_enabled", False):
+                from .qq_menu import PanelButton
+                from .qq_review import markdown_picture
+                token = self._session_for(event)
+                keyboard = build_keyboard([[PanelButton("再来一张", "random")]], source_sender(event)[0], token)
+                if await markdown_picture(self, event, path, "随机试发", keyboard):
+                    mode = "markdown"
+            if not mode:
+                mode = await self.plugin.meme_selector.send_emoji_message(event, path)
             if not mode:
                 await event.send(event.plain_result("随机发送失败，可以点击重试。"))
                 return

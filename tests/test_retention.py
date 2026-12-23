@@ -24,7 +24,7 @@ def test_protected_libraries_never_consume_quota_or_change_ranking():
     }
     assert eviction_candidates(index, 2) == []
     assert eviction_candidates(index, 1) == [("old", 1)]
-    assert library_counts(index) == dict(general=4, favorites=2, characters=1, automatic=2)
+    assert library_counts(index) == dict(general=4, favorites=2, characters=1, qq=0, automatic=2)
     assert index["both"]["character"] == "alice"
 
 
@@ -114,7 +114,7 @@ async def test_database_library_filters_counts_and_least_used(tmp_path):
         dict(path="e", hash="e", category="happy", retention_class="external"),
     ]
     await db.insert_batch(entries)
-    assert db.get_library_counts() == dict(general=3, favorites=1, characters=1, automatic=2)
+    assert db.get_library_counts() == dict(general=3, favorites=1, characters=1, qq=0, automatic=2)
     for library, expected in [("general", {"a", "b", "e"}), ("favorites", {"d"}), ("characters", {"c"})]:
         rows, count, categories = db.get_emojis_paginated(library=library, sort_order="least_used")
         assert {row["path"] for row in rows} == expected
@@ -150,7 +150,7 @@ async def test_list_api_library_contract(tmp_path, monkeypatch, library, expecte
     assert result["success"], result
     assert {item["hash"] for item in result["images"]} == expected
     assert result["total"] == len(expected)
-    assert result["libraries"] == dict(general=2, favorites=1, characters=1, automatic=2)
+    assert result["libraries"] == dict(general=2, favorites=1, characters=1, qq=0, automatic=2)
     assert result["automatic_limit"] == 100
     if library == "general":
         assert [item["hash"] for item in result["images"]] == ["b", "a"]

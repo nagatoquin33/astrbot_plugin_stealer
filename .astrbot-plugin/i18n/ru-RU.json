@@ -59,8 +59,37 @@
       "labels": [
         "Все изображения как стикеры",
         "Только с признаком CDN стикеров",
-        "Только GIF"
+        "Только GIF",
+        "Авто (CDN, GIF или небольшая картинка)"
       ]
+    },
+    "qqofficial_markdown_media_enabled": {
+      "description": "Изображения Markdown QQ с кнопками"
+    },
+    "qqofficial_media_cache_enabled": {
+      "description": "Кэшировать медиа QQ"
+    },
+    "onebot_transport_mode": {
+      "hint": "Для обычных изображений auto и base64 используют Base64. Только file_uri использует локальные пути и требует общей файловой системы.",
+      "description": "Передача изображений OneBot"
+    },
+    "onebot_prefer_mface_replay": {
+      "description": "Использовать стикеры QQ"
+    },
+    "onebot_typing_enabled": {
+      "description": "Показывать набор текста в личных чатах SnowLuma"
+    },
+    "onebot_dynamic_summary": {
+      "description": "Подпись из текста стикера"
+    },
+    "enable_emoji_reaction_fallback": {
+      "description": "Реакции во время паузы"
+    },
+    "enable_reaction_feedback": {
+      "description": "Учитывать реакции QQ"
+    },
+    "reply_quote_on_interleaved_chat": {
+      "description": "Цитировать при новых сообщениях"
     },
     "lark_steal_images": {
       "description": "Автосбор изображений из Feishu (Lark)",

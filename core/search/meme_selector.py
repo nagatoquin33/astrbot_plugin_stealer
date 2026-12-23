@@ -28,7 +28,6 @@ class MemeSelector:
 
     def __init__(self, plugin_instance: Any):
         self.plugin = plugin_instance
-        self._selection_lock = asyncio.Lock()
 
         # 子服务（职责拆分）
         self._scope_service = MemeScopeService(plugin_instance)
@@ -49,25 +48,24 @@ class MemeSelector:
             return None
         await prepare_persona_scope(self.plugin, event)
         history = await self._jev_selector.get_history(event)
-        async with self._selection_lock:
-            ranked = await self._smart_select_service._rank_emoji_candidates(
-                "", f"{user_message[:2000]}\n{text[:2000]}", event=event,
-                deterministic=True,
-                emotion_weights=punctuation_emotion_weights(text),
-            )
-            idx = await self._candidate_index([item[0] for item in ranked])
-            candidates = []
-            seen = set()
-            for item in ranked:
-                path = item[0]
-                canon = canonicalize_path(path)
-                data = idx.get(path) or idx.get(canon)
-                if canon in seen or not isinstance(data, dict):
-                    continue
-                if not Path(path).is_file() or not self._is_entry_allowed_for_event(data, event):
-                    continue
-                seen.add(canon)
-                candidates.append((path, data))
+        ranked = await self._smart_select_service._rank_emoji_candidates(
+            "", f"{user_message[:2000]}\n{text[:2000]}", event=event,
+            deterministic=True,
+            emotion_weights=punctuation_emotion_weights(text),
+        )
+        idx = await self._candidate_index([item[0] for item in ranked])
+        candidates = []
+        seen = set()
+        for item in ranked:
+            path = item[0]
+            canon = canonicalize_path(path)
+            data = idx.get(path) or idx.get(canon)
+            if canon in seen or not isinstance(data, dict):
+                continue
+            if not Path(path).is_file() or not self._is_entry_allowed_for_event(data, event):
+                continue
+            seen.add(canon)
+            candidates.append((path, data))
         character = self._scope_service.active_character(event)
         if not character:
             return await self._jev_selector.select(
@@ -163,7 +161,7 @@ class MemeSelector:
             return
 
         # 保留数据库中原始路径；规范化键只用于比较。
-        if not db_service.increment_usage_sync(emoji_path) and trigger != "generic_tool":
+        if not await asyncio.to_thread(db_service.increment_usage_sync, emoji_path) and trigger != "generic_tool":
             logger.warning(f"[Stealer] 表情包使用计数未命中: {emoji_path}")
 
     def normalize_category(self, category: str) -> str:
@@ -180,41 +178,40 @@ class MemeSelector:
     ) -> str | None:
         """选择表情包（智能或随机）。"""
         await prepare_persona_scope(self.plugin, event)
-        async with self._selection_lock:
-            use_smart = self.plugin.plugin_config.smart_meme_selection
-            extra = [item for item in (extra_categories or []) if item]
-            primary = self.normalize_category(category) or str(category or "").lower().strip()
-            candidate_categories: list[str] = []
-            if extra:
-                for item in [primary, *extra]:
-                    mapped = self.normalize_category(item) or str(item).lower().strip()
-                    if mapped and mapped not in candidate_categories:
-                        candidate_categories.append(mapped)
-            elif primary:
-                candidate_categories = self._selection_strategy._get_candidate_categories(primary)
+        use_smart = self.plugin.plugin_config.smart_meme_selection
+        extra = [item for item in (extra_categories or []) if item]
+        primary = self.normalize_category(category) or str(category or "").lower().strip()
+        candidate_categories: list[str] = []
+        if extra:
+            for item in [primary, *extra]:
+                mapped = self.normalize_category(item) or str(item).lower().strip()
+                if mapped and mapped not in candidate_categories:
+                    candidate_categories.append(mapped)
+        elif primary:
+            candidate_categories = self._selection_strategy._get_candidate_categories(primary)
 
-            if use_smart and context_text.strip():
-                return await self._smart_select_service._select_emoji_smart_impl(
-                    primary or (candidate_categories[0] if candidate_categories else ""),
-                    context_text,
-                    candidate_categories=candidate_categories,
-                    event=event,
-                    emotion_weights=emotion_weights,
+        if use_smart and context_text.strip():
+            return await self._smart_select_service._select_emoji_smart_impl(
+                primary or (candidate_categories[0] if candidate_categories else ""),
+                context_text,
+                candidate_categories=candidate_categories,
+                event=event,
+                emotion_weights=emotion_weights,
+            )
+        active_character = self._scope_service.active_character(event)
+        groups = (active_character, "") if active_character else (None,)
+        for character in groups:
+            for candidate_category in candidate_categories:
+                options = {"event": event}
+                if character is not None:
+                    options["character"] = character
+                random_path = await asyncio.to_thread(
+                    self._select_emoji_random_impl, candidate_category, **options,
                 )
-            active_character = self._scope_service.active_character(event)
-            groups = (active_character, "") if active_character else (None,)
-            for character in groups:
-                for candidate_category in candidate_categories:
-                    options = {"event": event}
-                    if character is not None:
-                        options["character"] = character
-                    random_path = await asyncio.to_thread(
-                        self._select_emoji_random_impl, candidate_category, **options,
-                    )
-                    if random_path:
-                        return random_path
+                if random_path:
+                    return random_path
 
-            return None
+        return None
 
     def _select_emoji_random_impl(
         self,
@@ -235,8 +232,7 @@ class MemeSelector:
                 if not self._is_entry_allowed_for_event(data, event):
                     continue
                 path_obj = Path(file_path)
-                if path_obj.is_file():
-                    entries.append((path_obj, data))
+                entries.append((path_obj, data))
 
             if not entries:
                 # 带事件上下文时必须依赖索引元数据判断作用域，避免在索引缺项、
@@ -295,20 +291,13 @@ class MemeSelector:
                     picked, picked_weight = available[-1][0], weights[-1]
 
                 # 检查文件是否仍然存在
-                if picked.exists():
+                if picked.is_file():
                     picked_path = canonicalize_path(str(picked))
-
-                    if picked_path in recent_set:
-                        recent_usage = [p for p in recent_usage if p != picked_path]
-                    recent_usage.append(picked_path)
 
                     max_recent = min(
                         self.MAX_RECENT_USAGE, max(self.MIN_RECENT_USAGE, len(entries) // 2)
                     )
-                    if len(recent_usage) > max_recent:
-                        recent_usage = recent_usage[-max_recent:]
-
-                    self._selection_strategy._set_recent_usage(category, recent_usage)
+                    self._selection_strategy._update_recent_usage(category, picked_path, limit=max_recent)
                     return str(picked)
                 else:
                     # 文件已不存在，从候选列表中移除

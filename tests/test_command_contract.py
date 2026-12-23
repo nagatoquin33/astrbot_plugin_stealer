@@ -57,6 +57,7 @@ def test_meme_command_group_and_expected_subcommands_are_registered():
     assert commands == {
         "on", "off", "auto_on", "auto_off", "group", "偷",
         "natural_analysis", "emotion_stats", "clear_emotion_cache", "status",
+        "sync_qq_fav", "harvest", "album", "essence", "review",
         "tag_stats", "clean", "capacity", "list", "delete", "blacklist",
         "scope", "rebuild_index", "menu", "random", "close",
     }
@@ -105,6 +106,7 @@ def test_public_and_admin_command_permissions_match_function_panel():
     for command in {
         "on", "off", "auto_on", "auto_off", "偷", "natural_analysis", "group",
         "list", "tag_stats", "clear_emotion_cache", "rebuild_index", "clean", "capacity",
+        "sync_qq_fav", "harvest", "album", "essence", "review",
         "delete", "blacklist", "scope",
     }:
         assert permissions[command], command
@@ -183,3 +185,21 @@ async def test_toggle_commands_persist_and_report_save_failure(monkeypatch):
     failed = [message async for message in plugin.meme_off(event)]
     assert failed and failed[0].startswith("❌")
     assert backing["steal_meme"] is False
+
+
+@pytest.mark.asyncio
+async def test_direct_review_and_image_capture_stop_propagation(monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+    from astrbot.api.message_components import Image
+    from astrbot_plugin_stealer.main import Main
+    from astrbot_plugin_stealer.core.commands import qq_review
+    event = SimpleNamespace(stop_event=Mock(), get_messages=lambda: [Image()])
+    capture = AsyncMock()
+    plugin = SimpleNamespace(event_handler=SimpleNamespace(_handle_force_capture=capture), menu_commands=object())
+    monkeypatch.setattr(qq_review, "review", AsyncMock())
+    await Main.review(plugin, event)
+    event.stop_event.assert_called_once()
+    event.stop_event.reset_mock()
+    assert [item async for item in Main.capture(plugin, event)] == []
+    event.stop_event.assert_called_once()
+    capture.assert_awaited_once()

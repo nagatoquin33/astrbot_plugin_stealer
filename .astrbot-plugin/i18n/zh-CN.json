@@ -55,12 +55,41 @@
     },
     "qqofficial_steal_mode": {
       "description": "表情收录模式（QQ_Official）",
-      "hint": "QQ_Official 平台的大表情/表情包是普通图片附件，无 OneBot 的 sub_type 标记。默认仅收录带表情 CDN 特征的图片（如商城表情）；可选全部收录，或仅收录 GIF。",
+      "hint": "QQ_Official 平台的大表情/表情包是普通图片附件，无 OneBot 的 sub_type 标记。默认仅收录带表情 CDN 特征的图片（如商城表情）；智能模式还会依据附件类型和尺寸筛选。",
       "labels": [
         "所有图片按表情收录",
         "仅收录表情 CDN 特征",
-        "仅收录 GIF 格式"
+        "仅收录 GIF 格式",
+        "智能识别（CDN、GIF 或小尺寸图片）"
       ]
+    },
+    "qqofficial_markdown_media_enabled": {
+      "description": "官机 Markdown 图片与按钮同屏（需权限）"
+    },
+    "qqofficial_media_cache_enabled": {
+      "description": "复用 QQ 官机富媒体缓存"
+    },
+    "onebot_transport_mode": {
+      "hint": "auto 和 base64 均使用 Base64 传输普通图片。仅 file_uri 尝试本地直传，要求协议端能访问相同路径。",
+      "description": "OneBot 图片传输（共享文件系统时可选 file_uri）"
+    },
+    "onebot_prefer_mface_replay": {
+      "description": "优先回放 QQ 商城表情"
+    },
+    "onebot_typing_enabled": {
+      "description": "SnowLuma 私聊延迟发图时显示正在输入"
+    },
+    "onebot_dynamic_summary": {
+      "description": "以图上文字作为 QQ 表情摘要"
+    },
+    "enable_emoji_reaction_fallback": {
+      "description": "自动发图冷却时允许消息表态"
+    },
+    "enable_reaction_feedback": {
+      "description": "使用 QQ 消息表态调整表情排序"
+    },
+    "reply_quote_on_interleaved_chat": {
+      "description": "延迟发图遇到插话时引用原消息"
     },
     "lark_steal_images": {
       "description": "自动收录飞书（Lark）图片",
@@ -718,12 +747,13 @@
         "forget_confirm": "移除此外部源记录？已经导入的图片会继续保留在图库中。"
       },
       "libraries": {
+        "qq": "QQ 表情包",
         "all": "全部表情",
         "general": "通用表情库",
         "favorites": "收藏",
         "characters": "角色表情库",
         "quota": "自动淘汰计数",
-        "hint": "仅通用库普通表情参与加权自动淘汰；收藏、角色库及受保护外部导入另行管理。取消收藏或移除角色后，普通表情重新计入额度。"
+        "hint": "仅通用库普通表情参与加权自动淘汰；收藏、角色库、QQ 表情包及受保护外部导入另行管理。取消收藏或移除角色后，普通表情重新计入额度。"
       },
       "layout": {
         "libraries": "表情库",

@@ -13,6 +13,8 @@ class PanelAction:
 
 
 PANEL_ACTIONS = {
+    **{key: PanelAction("meme review", admin=True) for key in
+       ("approve", "reject", "block", "skip", "prev", "next")},
     "overview": PanelAction("meme menu"),
     "settings": PanelAction("meme menu settings", admin=True),
     "maintenance": PanelAction("meme menu maintenance", admin=True),

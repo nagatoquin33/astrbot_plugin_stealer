@@ -71,6 +71,7 @@ class DatabaseSchema:
 
             # 为每个数据库补齐外部源表结构和检索修订信息。
             self._ensure_external_schema(conn)
+            self._ensure_platform_schema(conn)
             if self._data_root is not None and (current_version < 9 or conn.execute(
                 "SELECT 1 FROM meta WHERE key = 'image_path_migration_pending'"
             ).fetchone()):

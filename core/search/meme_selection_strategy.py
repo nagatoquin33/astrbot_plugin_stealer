@@ -1,6 +1,7 @@
 """表情包选择策略：负责最近使用记录管理和候选分类获取。"""
 
 from typing import Any
+import threading
 
 from astrbot.api import logger
 
@@ -17,6 +18,7 @@ class MemeSelectionStrategy:
 
     def __init__(self, plugin_instance: Any) -> None:
         self.plugin = plugin_instance
+        self._recent_lock = threading.Lock()
         self._recent_usage: dict[str, list[str]] = {}  # category -> [canon_path, ...]
 
     def _get_recent_usage(self, category: str) -> list[str]:
@@ -25,16 +27,12 @@ class MemeSelectionStrategy:
     def _set_recent_usage(self, category: str, recent_usage: list[str]) -> None:
         self._recent_usage[category] = recent_usage
 
-    def _update_recent_usage(self, category: str, path: str) -> None:
+    def _update_recent_usage(self, category: str, path: str, *, limit=None) -> None:
         canon_path = canonicalize_path(path)
-        recent_usage = [
-            p for p in self._get_recent_usage(category) if canonicalize_path(p) != canon_path
-        ]
-        recent_usage.append(path)
-        if len(recent_usage) > self.MAX_RECENT_USAGE:
-            recent_usage = recent_usage[-self.MAX_RECENT_USAGE :]
-        self._set_recent_usage(category, recent_usage)
-        logger.debug(f"[去重] 更新历史: 分类={category}, 路径={path}, 新历史={recent_usage}")
+        with self._recent_lock:
+            recent = [p for p in self._get_recent_usage(category) if p != canon_path]
+            recent.append(canon_path)
+            self._set_recent_usage(category, recent[-(limit or self.MAX_RECENT_USAGE):])
 
     def _calculate_recent_penalty(self, category: str, path: str) -> float:
         canon_path = canonicalize_path(path)

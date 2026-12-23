@@ -1,7 +1,6 @@
 """QQ 原生功能面板的布局和发送接口。"""
 
 import json
-import secrets
 from dataclasses import dataclass
 from typing import Any
 
@@ -80,15 +79,24 @@ async def send_keyboard(event: Any, content: str, keyboard: dict) -> None:
     """沿用当前消息的被动回复凭据，兼容群、单聊及频道。"""
     source = event.message_obj.raw_message
     payload = {"msg_id": source.id, "markdown": {"content": content}, "keyboard": keyboard}
-    if getattr(source, "group_openid", None):
+    from ..platforms.registry import backend_for
+    group = getattr(source, "group_openid", None)
+    user = getattr(getattr(source, "author", None), "user_openid", None)
+    if group or user:
+        backend = backend_for(event)
+        payload["msg_seq"] = backend.sequence(event, source.id, group, user)
+        if callback := backend.callback_id(event):
+            payload.pop("msg_id")
+            payload["event_id"] = callback
+    if group:
         result = await event.bot.api.post_group_message(
             group_openid=source.group_openid, msg_type=2,
-            msg_seq=secrets.randbelow(10000) + 1, **payload,
+            **payload,
         )
     elif getattr(getattr(source, "author", None), "user_openid", None):
         result = await event.post_c2c_message(
             openid=source.author.user_openid, msg_type=2,
-            msg_seq=secrets.randbelow(10000) + 1, **payload,
+            **payload,
         )
     elif event.is_private_chat() and getattr(source, "guild_id", None):
         result = await event.bot.api.post_dms(guild_id=source.guild_id, **payload)

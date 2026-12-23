@@ -84,6 +84,10 @@ class PendingRepository:
                         str(meta.get("analysis_state") or "ready"),
                     ),
                 )
+                fields = self._asset_fields(meta)
+                if fields:
+                    conn.execute("UPDATE emoji_pending SET platform_json=? WHERE id=?",
+                                 (json.dumps(fields), cur.lastrowid))
                 # 标签/场景写入关联表（与正式表 emoji_tag/emoji_scene 同构）
                 for tag in self._normalize_multi_value(meta.get("tags")):
                     conn.execute(
@@ -128,6 +132,8 @@ class PendingRepository:
                     f"FROM {table.replace('emoji_', 'emoji_pending_')} WHERE path = ?",
                     (path, old_path),
                 )
+            if meta.get("platform_json"):
+                self._save_asset(conn, path, json.loads(meta["platform_json"]))
             self._promote_source_pending_in_connection(conn, old_path, path)
             conn.execute("DELETE FROM emoji_pending WHERE id = ?", (pending_id,))
             conn.execute("COMMIT")

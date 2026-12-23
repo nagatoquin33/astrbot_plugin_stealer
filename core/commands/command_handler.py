@@ -100,7 +100,7 @@ class CommandHandler:
         total = sum(categories.values())
         lines = [
             f"偷图：{'开启' if cfg.steal_meme else '关闭'}｜自动发送：{'开启' if cfg.auto_send_meme else '关闭'}",
-            f"表情：{total}｜收藏：{counts['favorites']}｜角色：{counts['characters']}",
+            f"表情：{total}｜收藏：{counts['favorites']}｜角色：{counts['characters']}｜QQ：{counts.get('qq', 0)}",
             f"自动淘汰计数：{counts['automatic']}/{cfg.max_reg_num}",
         ]
         if categories:

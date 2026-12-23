@@ -59,8 +59,37 @@
       "labels": [
         "All images as stickers",
         "Sticker CDN signature only",
-        "GIF only"
+        "GIF only",
+        "Smart (CDN, GIF or small image)"
       ]
+    },
+    "qqofficial_markdown_media_enabled": {
+      "description": "QQ Markdown images with buttons (requires permission)"
+    },
+    "qqofficial_media_cache_enabled": {
+      "description": "Reuse QQ media uploads"
+    },
+    "onebot_transport_mode": {
+      "hint": "For ordinary images, auto and base64 use Base64. Only file_uri tries local paths and requires a shared filesystem.",
+      "description": "OneBot image transport (file_uri requires a shared filesystem)"
+    },
+    "onebot_prefer_mface_replay": {
+      "description": "Prefer native QQ stickers"
+    },
+    "onebot_typing_enabled": {
+      "description": "Show typing during SnowLuma private sticker delays"
+    },
+    "onebot_dynamic_summary": {
+      "description": "Use overlay text as sticker summary"
+    },
+    "enable_emoji_reaction_fallback": {
+      "description": "React during automatic sticker cooldown"
+    },
+    "enable_reaction_feedback": {
+      "description": "Use QQ reactions for ranking"
+    },
+    "reply_quote_on_interleaved_chat": {
+      "description": "Quote interrupted replies"
     },
     "lark_steal_images": {
       "description": "Automatically collect Feishu (Lark) images",
@@ -718,12 +747,13 @@
         "forget_confirm": "Forget this source? Imported images will remain in your library."
       },
       "libraries": {
+        "qq": "QQ stickers",
         "all": "All stickers",
         "general": "General library",
         "favorites": "Favorites",
         "characters": "Character library",
         "quota": "Automatic eviction quota",
-        "hint": "Only ordinary general stickers are automatically evicted. Favorites, character stickers and protected imports are managed separately. Removing favorite or character protection returns ordinary stickers to the quota."
+        "hint": "Only ordinary general stickers are automatically evicted. Favorites, character stickers, QQ stickers and protected imports are managed separately. Removing favorite or character protection returns ordinary stickers to the quota."
       },
       "layout": {
         "libraries": "Libraries",

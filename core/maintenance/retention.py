@@ -5,6 +5,8 @@ import math
 
 def library_group(meta: dict) -> str:
     """Favorites take precedence without changing the stored character."""
+    if meta.get("source") == "qq_fav":
+        return "qq"
     if meta.get("is_favorite"):
         return "favorites"
     if str(meta.get("character") or "").strip():
@@ -22,7 +24,7 @@ def is_auto_evictable(meta: object) -> bool:
 
 
 def library_counts(index: dict) -> dict[str, int]:
-    counts = dict(general=0, favorites=0, characters=0, automatic=0)
+    counts = dict(general=0, favorites=0, characters=0, qq=0, automatic=0)
     for meta in index.values():
         if isinstance(meta, dict):
             counts[library_group(meta)] += 1

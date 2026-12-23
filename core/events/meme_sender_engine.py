@@ -179,6 +179,8 @@ class MemeSenderEngine:
             original_id = str(getattr(original_message, "message_id", "") or "").strip()
             if current_id and original_id and current_id == original_id:
                 return False
+            if getattr(self.plugin.plugin_config, "reply_quote_on_interleaved_chat", False) and original is not None:
+                original._stealer_quote = True
         return True
 
     @staticmethod
@@ -350,6 +352,12 @@ class MemeSenderEngine:
         if not self.plugin.is_send_enabled_for_event(event):
             return decide(False, "send_disabled")
         if not await self.is_auto_emoji_cooldown_ready(event):
+            if getattr(self.plugin.plugin_config, "enable_emoji_reaction_fallback", False):
+                from ..platforms.registry import backend_for
+                try:
+                    await backend_for(event).send_reaction(event, "76")
+                except Exception as exc:
+                    logger.debug(f"消息表态不可用: {exc}")
             return decide(False, "cooldown")
         chance = self.normalize_auto_meme_chance()
         if chance <= 0:
@@ -439,6 +447,29 @@ class MemeSenderEngine:
                 return base + random.random() * rand_max
         return base
 
+    async def _wait_for_emoji(self, event, delay):
+        if not getattr(self.plugin.plugin_config, "onebot_typing_enabled", False):
+            await asyncio.sleep(delay)
+            return
+        from ..platforms.registry import backend_for
+        backend = backend_for(event)
+        typing = False
+        try:
+            if backend.name == "aiocqhttp" and not event.get_group_id():
+                if (await backend.detect_capabilities(event)).custom_face:
+                    await backend.action(event, "set_input_status", user_id=int(event.get_sender_id()), event_type=1)
+                    typing = True
+        except Exception as exc:
+            logger.debug(f"私聊输入状态不可用: {exc}")
+        try:
+            await asyncio.sleep(delay)
+        finally:
+            if typing:
+                try:
+                    await backend.action(event, "set_input_status", user_id=int(event.get_sender_id()), event_type=0)
+                except Exception as exc:
+                    logger.debug(f"取消输入状态失败: {exc}")
+
     async def async_analyze_and_send_emoji(
         self,
         event: AstrMessageEvent,
@@ -500,9 +531,20 @@ class MemeSenderEngine:
             if not self.is_auto_emoji_source_current(event, text):
                 return
 
+            faces = re.findall(r"\[表情:\[([^\]]{1,16})\]\]", user_message or "")
+            if faces:
+                search_text = f"{search_text} {' '.join(faces[:2])}"
             delay = self.get_meme_send_delay(text, task_start)
+            raw = getattr(getattr(event, "message_obj", None), "raw_message", None)
+            if getattr(getattr(raw, "author", None), "user_openid", None):
+                streaming = event.get_extra("enable_streaming")
+                if streaming is None:
+                    config = self.plugin.context.get_config(umo=event.unified_msg_origin)
+                    streaming = config.get("provider_settings", {}).get("streaming_response")
+                if streaming:
+                    delay = max(delay, 1.0)
             if delay > 0:
-                await asyncio.sleep(delay)
+                await self._wait_for_emoji(event, delay)
 
             if not self.is_auto_emoji_source_current(event, text):
                 logger.debug("[MemeSenderEngine] 回复来源已变化，跳过自动表情")

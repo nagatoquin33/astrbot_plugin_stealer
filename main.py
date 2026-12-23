@@ -82,7 +82,7 @@ class Main(MemeSearchToolWorkflow, MemeStealToolWorkflow, Star):
         # 配置统一通过 self.plugin_config 读取（pydantic 模型）。
 
         # 初始化核心服务类
-        self.db_service = DatabaseService(self.cache_dir / "emoji.db", data_root=self.base_dir)
+        self.db_service = DatabaseService(self.cache_dir / "emoji.db", data_root=self.base_dir, reuse_connections=True)
         self.source_service = SourceService(self)
         self.command_handler = CommandHandler(self)
         self.image_commands = ImageManagementCommand(self)
@@ -550,9 +550,58 @@ class Main(MemeSearchToolWorkflow, MemeStealToolWorkflow, Star):
             yield result
 
     @filter.permission_type(PermissionType.ADMIN)
+    @meme.command("review")
+    async def review(self, event: AstrMessageEvent):
+        """打开 QQ 官机待审图片面板。"""
+        from .core.commands.qq_review import review
+        event.stop_event()
+        await review(self.menu_commands, event)
+
+    @filter.permission_type(PermissionType.ADMIN)
+    @meme.command("sync_qq_fav")
+    async def sync_qq_fav(self, event: AstrMessageEvent, count: int = 500):
+        """同步当前机器人 QQ 收藏至待审核池。"""
+        from .core.commands.qq_import import import_qq
+        yield event.plain_result(await import_qq(self, event, "qq_fav", count))
+
+    @filter.permission_type(PermissionType.ADMIN)
+    @meme.command("harvest")
+    async def harvest(self, event: AstrMessageEvent, count: int = 100):
+        """从本群最近消息中收录表情，最多扫描 500 条。"""
+        from .core.commands.qq_import import import_qq
+        yield event.plain_result(await import_qq(self, event, "history", count))
+
+    @filter.permission_type(PermissionType.ADMIN)
+    @meme.command("album")
+    async def album(self, event: AstrMessageEvent, album_id: str = ""):
+        """列出本群相册或从指定相册收录图片。"""
+        from .core.commands.qq_import import import_qq
+        yield event.plain_result(await import_qq(self, event, "album", resource=album_id))
+
+    @filter.permission_type(PermissionType.ADMIN)
+    @meme.command("essence")
+    async def essence(self, event: AstrMessageEvent):
+        """从本群精华消息收录图片。"""
+        from .core.commands.qq_import import import_qq
+        yield event.plain_result(await import_qq(self, event, "essence", 50))
+
+    @filter.permission_type(PermissionType.ADMIN)
     @meme.command("偷")
     async def capture(self, event: AstrMessageEvent):
         """进入强制接收模式，30秒内发送的图片将直接入库。"""
+        from .core.platforms.registry import message_parts
+        from astrbot.api.message_components import Image
+        parts = message_parts(event, quoted=True)
+        forward = next((part for part in parts if type(part).__name__ == "Forward"), None)
+        if forward:
+            from .core.commands.qq_import import import_qq
+            yield event.plain_result(await import_qq(self, event, "forward", 50, forward.id))
+            return
+        images = [part for part in parts if isinstance(part, Image)]
+        if images:
+            event.stop_event()
+            await self.event_handler._handle_force_capture(event, self, images, [])
+            return
         async for result in self.command_handler.capture(event):
             yield result
 
@@ -611,9 +660,12 @@ class Main(MemeSearchToolWorkflow, MemeStealToolWorkflow, Star):
         category: str = "",
         limit: str = "10",
         page: str = "1",
+        mode: str = "",
     ):
         """列出已收集的表情包。用法: /meme list [分类] [每页数量] [页码]"""
-        async for result in self.image_commands.list_images(event, category, limit, page):
+        if category == "card":
+            mode, category = "card", ""
+        async for result in self.image_commands.list_images(event, category, limit, page, mode):
             yield result
 
     @filter.on_platform_loaded()
@@ -723,6 +775,14 @@ class Main(MemeSearchToolWorkflow, MemeStealToolWorkflow, Star):
     @filter.platform_adapter_type(PlatformAdapterType.ALL)
     async def on_message(self, event: AstrMessageEvent):
         """消息监听：偷取消息中的图片并分类存储。"""
+        if getattr(self.plugin_config, "enable_reaction_feedback", False):
+            from .core.platforms.feedback import receive
+            try:
+                await receive(self, event)
+                if event.is_stopped():
+                    return
+            except Exception as exc:
+                logger.warning(f"表情反馈处理失败: {exc}")
         # 通知、机器人自身消息及本轮消息重放不会打断待发表情。
         if self._emoji_sender_engine.is_new_message_turn(event):
             if self.plugin_config.auto_meme_cancel_on_new_message:
@@ -1013,5 +1073,7 @@ class Main(MemeSearchToolWorkflow, MemeStealToolWorkflow, Star):
                 self.event_handler.cleanup()
             except Exception:
                 pass
+        if getattr(self, "db_service", None):
+            self.db_service.close()
         await super().terminate()
         logger.info("[Stealer] 插件资源清理完成")

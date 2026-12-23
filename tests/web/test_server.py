@@ -515,8 +515,10 @@ class PreviewServer:
         library = str(request.query.get("library", ""))
         character = str(request.query.get("character", ""))
         def group(item):
+            if item.get("source") == "qq_fav":
+                return "qq"
             return "favorites" if item.get("is_favorite") else "characters" if item.get("character") else "general"
-        counts = {key: sum(group(m) == key for m in st.library) for key in ("general", "favorites", "characters")}
+        counts = {key: sum(group(m) == key for m in st.library) for key in ("general", "favorites", "characters", "qq")}
         counts["automatic"] = sum(group(m) == "general" and m.get("retention_class") not in {"external", "pinned"} for m in st.library)
         items = [m for m in st.library if st._match(m, q=q, category=category, favorite_only=favorite_only)
                  and (not library or group(m) == library)
@@ -540,7 +542,7 @@ class PreviewServer:
             "page": page,
             "size": page_size,
             "images": [self._library_view(m) for m in paged],
-            "categories": st._categories_list(st.library),
+            "categories": st._categories_list([m for m in st.library if not library or group(m) == library]),
             "characters": st.characters,
             "favorite_count": sum(1 for m in st.library if m.get("is_favorite")),
             "libraries": counts,
@@ -966,6 +968,8 @@ class PreviewServer:
         favorite_only = str(request.query.get("favorite_only", "false")).lower() == "true"
 
         def group(item):
+            if item.get("source") == "qq_fav":
+                return "qq"
             return "favorites" if item.get("is_favorite") else "characters" if item.get("character") else "general"
 
         def match_char(item):

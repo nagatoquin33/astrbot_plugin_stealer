@@ -505,6 +505,25 @@ class EventHandler:
                 logger.error(f"收集图片信息失败: {exc}")
         return candidates
 
+    @staticmethod
+    def _store_fields(event, url):
+        from ..platforms.onebot import store_fields
+        raw = getattr(getattr(event, "message_obj", None), "raw_message", None)
+        segments = raw.get("message") if isinstance(raw, dict) else getattr(raw, "message", None)
+        for part in segments or ():
+            if isinstance(part, dict) and part.get("type") in {"mface", "marketface"}:
+                data = part.get("data") or {}
+                if url in data.values() and data.get("emoji_id"):
+                    return store_fields(data)
+        return {}
+
+    async def _recover_image(self, event, file):
+        from ..platforms.registry import backend_for
+        result = await backend_for(event).download_fallback(event, file)
+        if result:
+            return await self._image_download_service.download_original_image(result)
+        return None, False
+
     async def _queue_background_capture(
         self,
         candidates: list[tuple[int, Image, dict]],
@@ -512,6 +531,7 @@ class EventHandler:
         *,
         to_pending: bool,
         origin_target: str,
+        event=None,
     ) -> bool:
         if self._background_queue is None:
             return False
@@ -521,15 +541,21 @@ class EventHandler:
         try:
             for _index, image, extra_meta in candidates:
                 media_ref = self._get_media_ref(image)
+                fallback_file = getattr(image, "file", None)
+                if not media_ref and fallback_file and not str(fallback_file).startswith("base64://") and event:
+                    media_ref, _ = await self._recover_image(event, fallback_file)
+                    if media_ref:
+                        temporary_paths.append(media_ref)
                 if not media_ref:
                     source = getattr(image, "url", "") or getattr(image, "file", "") or ""
-                    media_ref, _ = self._image_download_service.save_embedded_image_to_temp(source)
+                    media_ref, _ = await asyncio.to_thread(self._image_download_service.save_embedded_image_to_temp, source)
                     if media_ref:
                         temporary_paths.append(media_ref)
                 if media_ref:
                     descriptors.append(
                         {
                             "media_ref": media_ref,
+                            "recovery": (event, fallback_file) if fallback_file and event else None,
                             "source": "automatic",
                             "to_pending": to_pending,
                             "extra_meta": extra_meta,
@@ -538,6 +564,7 @@ class EventHandler:
             for url in store_urls[:3]:
                 extra_meta = {
                     "source": "qq_store",
+                    **self._store_fields(event, url),
                     "origin_url": self._platform_detector._normalize_str(url),
                 }
                 if origin_target:
@@ -584,6 +611,8 @@ class EventHandler:
                 logger.error(f"下载图片异常: {result}")
                 continue
             temp_path, _is_gif = result
+            if not temp_path and getattr(_image, "file", None):
+                temp_path, _ = await self._recover_image(event, _image.file)
             if not temp_path or not Path(temp_path).exists():
                 logger.warning(f"临时文件不存在: {temp_path}")
                 continue
@@ -647,6 +676,7 @@ class EventHandler:
                 continue
             extra_meta = {
                 "source": "qq_store",
+                **self._store_fields(event, url),
                 "origin_url": self._platform_detector._normalize_str(url),
             }
             if origin_target:
@@ -710,7 +740,7 @@ class EventHandler:
         # 待审核池容量护栏：池满则暂停自动偷取（不下载、不处理、不删库内文件），
         # 审核通过/删除使 pending 减少后下条消息自然恢复。
         try:
-            pending_count = plugin_instance.db_service.count_pending()
+            pending_count = await asyncio.to_thread(plugin_instance.db_service.count_pending)
         except (AttributeError, TypeError):
             pending_count = 0
         capacity = plugin_instance.plugin_config.steal_pool_capacity
@@ -753,6 +783,7 @@ class EventHandler:
             store_urls,
             to_pending=to_pending,
             origin_target=origin_target_str,
+            event=event,
         ):
             return
 
@@ -772,14 +803,24 @@ class EventHandler:
             temp_path: str | None = None
             is_gif = False
 
+            meta = {}
             if imgs:
                 img = imgs[0]
                 result = await self._image_download_service.download_original_image(img)
                 # _download_original_image 固定返回二元组 (temp_path, is_gif)
                 temp_path, is_gif = result
+                if not temp_path and getattr(img, "file", None):
+                    temp_path, _ = await self._recover_image(event, img.file)
                 if not temp_path:
                     temp_path = await img.convert_to_file_path()
+                segments, _ = self._extract_raw_image_data(event)
+                if segments:
+                    data = segments[0].get("data") or {}
+                    if data.get("emoji_id"):
+                        from ..platforms.onebot import store_fields
+                        meta = dict(source="qq_store", **store_fields(data))
             elif store_urls:
+                meta = dict(source="qq_store", **self._store_fields(event, store_urls[0]))
                 result = await self._download_url_to_temp(store_urls[0])
                 # _download_url_to_temp 固定返回二元组 (temp_path, is_gif)
                 temp_path, is_gif = result
@@ -788,7 +829,7 @@ class EventHandler:
                 await event.send(MessageChain([Plain(text="❌ 收录失败：图片临时文件不存在")]))
             else:
                 success, idx = await plugin_instance._process_image(
-                    event, temp_path, is_temp=True, is_platform_emoji=True
+                    event, temp_path, is_temp=True, is_platform_emoji=True, **({"extra_meta": meta} if meta else {})
                 )
                 if success and isinstance(idx, dict):
                     await event.send(MessageChain([Plain(text="✅ 已收录并自动分类入库")]))

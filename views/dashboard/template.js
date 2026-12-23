@@ -128,7 +128,6 @@ export const TEMPLATE = `
                     </button>
                     ${THEME_POPOVER_HTML}
                 </div>
-                <button class="avatar" type="button" aria-label="个人中心" @click="showAlert('个人中心')"><span>偷</span></button>
             </div>
         </div>
     </header>
@@ -290,6 +289,7 @@ export const TEMPLATE = `
                         <button class="chip" :class="{ 'is-active': selectedLibrary === 'favorites' }" type="button" @click="goBiliFavorites()">收藏</button>
                         <button class="chip" :class="{ 'is-active': selectedLibrary === 'characters' }" type="button" @click="goBiliLibrary('characters')">角色</button>
                         <button class="chip" :class="{ 'is-active': selectedLibrary === 'general' }" type="button" @click="goBiliLibrary('general')">通用</button>
+                        <button class="chip" :class="{ 'is-active': selectedLibrary === 'qq' }" type="button" @click="goBiliLibrary('qq')">{{ libraryTitle('qq') }} {{ libraries.qq }}</button>
                     </div>
                     <div class="feed-tools">
                         <label class="select-wrap" title="排序">
@@ -729,10 +729,10 @@ export const TEMPLATE = `
         <template v-if="foTab === 'inv'">
             <div class="fo-subbar">
                 <div class="fo-subtabs">
-                    <button v-for="key in ['', 'general', 'favorites', 'characters']" :key="'fo-lib-' + key"
+                    <button v-for="key in ['', 'general', 'favorites', 'characters', 'qq']" :key="'fo-lib-' + key"
                         type="button" class="fo-subtab" :class="{ active: selectedLibrary === key }"
                         @click="selectLibrary(key)">
-                        {{ libraryTitle(key) }} [{{ key ? libraries[key] : libraries.general + libraries.favorites + libraries.characters }}]
+                        {{ libraryTitle(key) }} [{{ key ? libraries[key] : libraries.general + libraries.favorites + libraries.characters + libraries.qq }}]
                     </button>
                 </div>
                 <div class="fo-subactions">
@@ -1177,11 +1177,11 @@ export const TEMPLATE = `
         <aside v-if="!sidebarCollapsed" class="mc-ore-sidebar">
             <div class="mc-ore-nav-group">
                 <div class="mc-ore-kicker"><span>商城分区</span></div>
-                <button v-for="key in ['', 'general', 'favorites', 'characters']" :key="'ore-lib-' + key"
+                <button v-for="key in ['', 'general', 'favorites', 'characters', 'qq']" :key="'ore-lib-' + key"
                     type="button" class="mc-ore-nav" :class="{ active: activeSection === 'library' && selectedLibrary === key }"
                     @click="switchSection('library'); selectLibrary(key)">
                     <span>{{ libraryTitle(key) }}</span>
-                    <small>{{ key ? libraries[key] : libraries.general + libraries.favorites + libraries.characters }}</small>
+                    <small>{{ key ? libraries[key] : libraries.general + libraries.favorites + libraries.characters + libraries.qq }}</small>
                 </button>
                 <button type="button" class="mc-ore-nav" :class="{ active: activeSection === 'pending' }" @click="switchSection('pending')">
                     <span>待审创作工坊</span>
@@ -1530,14 +1530,14 @@ export const TEMPLATE = `
             <div class="sidebar-divider"></div>
             <div class="sidebar-title">{{ t('pages.dashboard.layout.libraries', '表情库') }}</div>
             <nav class="library-navigation" :aria-label="t('pages.dashboard.layout.libraries', '表情库')">
-                <button v-for="key in ['', 'general', 'favorites', 'characters']" :key="key" type="button"
+                <button v-for="key in ['', 'general', 'favorites', 'characters', 'qq']" :key="key" type="button"
                     class="library-nav-item" :class="{ active: selectedLibrary === key }"
                     :aria-current="selectedLibrary === key ? 'page' : undefined"
-                    :aria-label="libraryTitle(key) + ' ' + (key ? libraries[key] : libraries.general + libraries.favorites + libraries.characters)"
+                    :aria-label="libraryTitle(key) + ' ' + (key ? libraries[key] : libraries.general + libraries.favorites + libraries.characters + libraries.qq)"
                     :title="libraryTitle(key)" @click="selectLibrary(key)">
-                    <span class="library-nav-mark" aria-hidden="true">{{ key === 'favorites' ? '☆' : key === 'characters' ? '♙' : key === 'general' ? '▦' : '◫' }}</span>
+                    <span class="library-nav-mark" aria-hidden="true">{{ key === 'qq' ? 'Q' : key === 'favorites' ? '☆' : key === 'characters' ? '♙' : key === 'general' ? '▦' : '◫' }}</span>
                     <span class="library-nav-label">{{ libraryTitle(key) }}</span>
-                    <span class="library-nav-count">{{ key ? libraries[key] : libraries.general + libraries.favorites + libraries.characters }}</span>
+                    <span class="library-nav-count">{{ key ? libraries[key] : libraries.general + libraries.favorites + libraries.characters + libraries.qq }}</span>
                 </button>
             </nav>
             <div class="sidebar-divider"></div>

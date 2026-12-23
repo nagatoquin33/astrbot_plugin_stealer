@@ -260,6 +260,8 @@ class BackgroundStealQueue:
                         )
                         continue
                     source_path, _ = await handler._download_url_to_temp(ref)
+                    if not source_path and descriptor.get("recovery"):
+                        source_path, _ = await handler._recover_image(*descriptor["recovery"])
                     source_is_temp = True
                 elif ref and os.path.exists(ref):
                     source_path = ref

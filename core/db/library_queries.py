@@ -18,9 +18,10 @@ class LibraryQueries:
     }
 
     _LIBRARY_CLAUSES = {
-        "general": "COALESCE(e.is_favorite, 0) = 0 AND TRIM(COALESCE(e.character, '')) = ''",
-        "favorites": "e.is_favorite = 1",
-        "characters": "COALESCE(e.is_favorite, 0) = 0 AND TRIM(COALESCE(e.character, '')) != ''",
+        "qq": "e.source = 'qq_fav'",
+        "general": "COALESCE(e.source, '') != 'qq_fav' AND COALESCE(e.is_favorite, 0) = 0 AND TRIM(COALESCE(e.character, '')) = ''",
+        "favorites": "COALESCE(e.source, '') != 'qq_fav' AND e.is_favorite = 1",
+        "characters": "COALESCE(e.source, '') != 'qq_fav' AND COALESCE(e.is_favorite, 0) = 0 AND TRIM(COALESCE(e.character, '')) != ''",
     }
 
     def get_library_counts(self) -> dict[str, int]:

@@ -107,3 +107,16 @@ class TestQQOfficialEmojiDetection:
         img = _FakeImage(file="https://example.com/a.png")
         # OneBot sub_type=1 仍是表情（与 event_handler 一致：传 img_index 匹配原始段）
         assert det.check_platform_emoji_metadata(img, _OneBotEvent(), img_index=0) is True
+
+
+def test_webhook_uses_attachment_dimensions_and_mime():
+    event = _FakeEvent()
+    event.get_platform_name = lambda: "qq_official_webhook"
+    image = _FakeImage(file="https://example.test/no-extension")
+    attachment = dict(width=480, height=400, content_type="image/png", size=1024)
+    event.message_obj.raw_message = SimpleNamespace(attachments=[attachment])
+    assert _detector("smart").check_platform_emoji_metadata(image, event)
+    attachment["height"] = 1200
+    assert not _detector("smart").check_platform_emoji_metadata(image, event)
+    attachment["content_type"] = "image/gif"
+    assert _detector("gif_only").check_platform_emoji_metadata(image, event)

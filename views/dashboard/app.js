@@ -59,7 +59,7 @@ createApp({
         const selectedCategory = ref('');
         const selectedCharacter = ref('');
         const selectedLibrary = ref('');
-        const libraries = reactive({ general: 0, favorites: 0, characters: 0, automatic: 0 });
+        const libraries = reactive({ general: 0, favorites: 0, characters: 0, qq: 0, automatic: 0 });
         const automaticLimit = ref(100);
         const characters = ref([]);
         const unassignedCharacterCount = ref(0);
@@ -1216,8 +1216,9 @@ createApp({
             selectLibraryCategory(categoryKey);
         };
 
-        const libraryTitle = (library) => t('pages.dashboard.libraries.' + (library || 'all'), library || '全部表情');
+        const libraryTitle = (library) => t('pages.dashboard.libraries.' + (library || 'all'), library === 'qq' ? 'QQ 表情包' : library || '全部表情');
         const retentionLabel = (img) => {
+            if (img.source === 'qq_fav') return libraryTitle('qq');
             const key = img.is_favorite ? 'favorite' : img.character ? 'character' : ['external', 'pinned'].includes(img.retention_class) ? 'protected' : 'automatic';
             return t('pages.dashboard.layout.' + key, key);
         };

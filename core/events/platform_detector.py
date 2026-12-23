@@ -41,7 +41,7 @@ class PlatformDetector:
         OneBot 的 dict 段列表，消息组件链与 NapCat/OneBot 差异较大。
         """
         platform_name = self.get_platform_name(event)
-        return platform_name == "qq_official"
+        return platform_name in {"qq_official", "qq_official_webhook"}
 
     @staticmethod
     def _is_qq_emoji_url(url: str) -> bool:
@@ -92,6 +92,23 @@ class PlatformDetector:
                     )
                 except Exception:
                     mode = "cdn_only"
+                if mode in {"gif_only", "smart"}:
+                    raw = getattr(getattr(event, "message_obj", None), "raw_message", None)
+                    def field(obj, key):
+                        return obj.get(key) if isinstance(obj, dict) else getattr(obj, key, None)
+                    attachments = field(raw, "attachments") or []
+                    attachments = [a for a in attachments if str(field(a, "content_type") or "").startswith("image/")]
+                    attachment = next((a for a in attachments if field(a, "url") == img_ref), None)
+                    if attachment is None and (img_index or 0) < len(attachments):
+                        attachment = attachments[img_index or 0]
+                    if field(attachment, "content_type") == "image/gif":
+                        return True
+                    if mode == "smart":
+                        if self._is_qq_emoji_url(img_ref) or img_ref.lower().split("?")[0].endswith(".gif"):
+                            return True
+                        w, h, size = (int(field(attachment, key) or 0) for key in ("width", "height", "size"))
+                        return bool(img_ref and 0 < min(w, h) and max(w, h) <= min(640, 2 * min(w, h))
+                                    and size <= 25 * 1024 * 1024)
                 if mode == "gif_only":
                     # 仅收录 GIF 格式（基于 URL 后缀的尽力过滤），命中即收
                     url_path = str(img_ref or "").lower().split("?", 1)[0]
@@ -163,7 +180,7 @@ class PlatformDetector:
                 # raw_event 可能是 dict（aiocqhttp）或对象，需要兼容两种类型
                 if isinstance(raw_event, dict):
                     raw_message = raw_event.get("message")
-                elif raw_event is not None:
+                else:
                     raw_message = getattr(raw_event, "message", None)
                 logger.debug(f"[EmojiCheck] 方式0: raw_message type={type(raw_message).__name__ if raw_message else 'None'}")
                 if isinstance(raw_message, list):
@@ -295,7 +312,7 @@ class PlatformDetector:
         seen: set[str] = set()
         try:
             raw_event = getattr(getattr(event, "message_obj", None), "raw_message", None)
-            raw_message = getattr(raw_event, "message", None)
+            raw_message = raw_event.get("message") if isinstance(raw_event, dict) else getattr(raw_event, "message", None)
             if not isinstance(raw_message, list):
                 return []
 

@@ -202,3 +202,43 @@ async def test_pending_analysis_discards_emotion_removed_during_model_call(revie
     await task
     entry = next(iter(review.db.get_index_cache_readonly().values()))
     assert entry['emotions'] == ['happy']
+
+
+@pytest.mark.asyncio
+async def test_qq_sync_approval_uses_separate_library(review):
+    from astrbot_plugin_stealer.core.commands.qq_import import import_qq
+    from astrbot_plugin_stealer.core.maintenance.retention import is_auto_evictable
+
+    url = "https://example.qpic.cn/custom"
+    async def download(*args, **kwargs):
+        path = review.root / "qq.png"
+        Image.new("RGB", (36, 36), "green").save(path)
+        return str(path), False
+
+    async def action(name, **params):
+        if name == "get_version_info":
+            return {"app_name": "SnowLuma"}
+        assert name == "fetch_custom_face_detail"
+        return [{"url": url, "emoji_id": "face42", "md5": "abc"}]
+
+    event = SimpleNamespace(get_platform_name=lambda: "aiocqhttp", get_group_id=lambda: "2",
+                            bot=SimpleNamespace(call_action=action), get_self_id=lambda: "33")
+    review.plugin.event_handler = SimpleNamespace(_image_download_service=SimpleNamespace(download_to_temp=download))
+    review.plugin._process_image = review.processor.process_image
+    assert "新增待审核 1" in await import_qq(review.plugin, event, "qq_fav")
+    assert "新增待审核 0" in await import_qq(review.plugin, event, "qq_fav")
+    row = review.db.get_pending_paginated()[0][0]
+    assert row["source"] == "qq_fav"
+    review.processor.classify_image = AsyncMock(return_value=("happy", ["hi"], "hi", "happy", [], "", ["happy"]))
+    assert await review.api._approve_one(review.db, row["id"]) == (True, "queued")
+    await review.worker.process_one()
+    rows, count, _ = review.db.get_emojis_paginated(library="qq")
+    assert count == 1 and not is_auto_evictable(rows[0])
+    assert review.db.get_emojis_paginated(library="general")[1] == 0
+    assert review.db.get_library_counts() == dict(qq=1, general=0, characters=0, favorites=0, automatic=0)
+    path = rows[0]["path"]
+    assert review.db.get_platform_asset(path)["custom_face_id"] == "face42"
+    assert await review.db.move_path(path, path + ".new", "happy")
+    assert review.db.get_platform_asset(path + ".new")["custom_face_owner"] == "33"
+    assert await review.db.delete_paths([path + ".new"]) == 1
+    assert not review.db.get_platform_asset(path + ".new")

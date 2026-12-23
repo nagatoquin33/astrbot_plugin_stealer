@@ -904,3 +904,30 @@ async def test_same_qq_ids_on_different_adapter_instances_do_not_share_panel_tok
     await library.menu_commands.interactions.handle(interaction, second.bot)
     interaction._api.on_interaction_result.assert_awaited_once_with(interaction.id, 4)
     library.meme_selector.send_emoji_message.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_review_rechecks_admin_and_consumes_only_displayed_image(library, tmp_path):
+    from core.commands.qq_review import review
+    event = Event(admin=True)
+    menu = library.menu_commands
+    ids = []
+    for i in range(2):
+        image = tmp_path / f"pending{i}.png"
+        image.write_bytes(b"image")
+        ids.append(await library.db_service.insert_pending(dict(path=str(image), hash=f"h{i}")))
+    await review(menu, event)
+    token, session = active_session(library)
+    assert session.pending[0] == ids[-1]
+    denied = click(token, "reject")
+    await menu.interactions.handle(denied, event.bot)
+    denied._api.on_interaction_result.assert_awaited_once_with(denied.id, 5)
+    assert library.db_service.count_pending() == 2
+    library.astrbot_config["admins_id"] = ["alice"]
+    await menu.interactions.handle(click(token, "reject", click_id="second"), event.bot)
+    await drain_callbacks(menu)
+    assert library.db_service.count_pending() == 1
+    assert library.db_service.get_pending(ids[0])
+    stale = click(token, "reject", click_id="old")
+    await menu.interactions.handle(stale, event.bot)
+    stale._api.on_interaction_result.assert_awaited_once_with(stale.id, 3)

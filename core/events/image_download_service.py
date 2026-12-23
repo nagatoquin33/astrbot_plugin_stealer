@@ -18,6 +18,7 @@ class ImageDownloadService:
 
     ALLOWED_IMAGE_EXTS = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"})
     HTTP_TIMEOUT_SECONDS = 30
+    MAX_BYTES = 25 * 1024 * 1024
     HTTP_CONNECTOR_LIMIT = 10
     HTTP_CONNECTOR_LIMIT_PER_HOST = 5
     HTTP_DNS_CACHE_SECONDS = 300
@@ -109,15 +110,17 @@ class ImageDownloadService:
         if not isinstance(media_ref, str) or not media_ref.startswith("base64://"):
             return None, False
         try:
+            if len(media_ref) - len("base64://") > 4 * ((cls.MAX_BYTES + 2) // 3):
+                return None, False
             content = base64.b64decode(media_ref.removeprefix("base64://"), validate=True)
-            if content:
+            if content and len(content) <= cls.MAX_BYTES:
                 return cls._write_temp_image("", content)
         except (OSError, ValueError):
             logger.warning("[Stealer] 无法读取或暂存内嵌图片")
         return None, False
 
     async def download_to_temp(
-        self, url: str, *, log_download: bool = False
+        self, url: str, *, log_download: bool = False, allow_redirects: bool = True
     ) -> tuple[str | None, bool]:
         """从 URL 下载文件到临时文件。
 
@@ -132,6 +135,7 @@ class ImageDownloadService:
             async with session.get(
                 url,
                 headers=self.build_headers(),
+                allow_redirects=allow_redirects,
                 timeout=aiohttp.ClientTimeout(total=self.HTTP_TIMEOUT_SECONDS),
             ) as resp:
                 if resp.status != 200:
@@ -139,8 +143,15 @@ class ImageDownloadService:
                     return None, False
 
                 content_type = resp.headers.get("Content-Type", "").lower()
-                content = await resp.read()
-                temp_path, is_gif = self._write_temp_image(content_type, content)
+                content = bytearray()
+                async for chunk in resp.content.iter_chunked(65536):
+                    if len(content) + len(chunk) > self.MAX_BYTES:
+                        logger.warning("图片超过下载大小限制")
+                        return None, False
+                    content.extend(chunk)
+                if not content:
+                    return None, False
+                temp_path, is_gif = await asyncio.to_thread(self._write_temp_image, content_type, content)
                 if log_download:
                     logger.debug(
                         f"已下载原始图片: {temp_path} ({len(content)} bytes, "
@@ -205,7 +216,7 @@ class ImageDownloadService:
         # 飞书等适配器可能已经把图片下载到消息组件中。
         url = img_url or img_file
         if isinstance(url, str) and url.startswith("base64://"):
-            return self.save_embedded_image_to_temp(url)
+            return await asyncio.to_thread(self.save_embedded_image_to_temp, url)
         return await self.download_to_temp(url, log_download=True)
 
     async def download_url_to_temp(self, url: str) -> tuple[str | None, bool]:

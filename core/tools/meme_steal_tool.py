@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from ..platforms.registry import message_parts
 from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
 from astrbot.api.message_components import Image as MessageImage
@@ -95,10 +96,6 @@ class MemeStealToolWorkflow:
                 yield f"偷取失败：{precheck_reason}"
                 return
 
-            # 记下入库存前已有的路径，之后 diff 找出 VLM 分析结果
-            idx_before = await self.index_manager.load_index()
-            before_paths = set(idx_before.keys()) if idx_before else set()
-
             # 统一走 VLM 流水线
             logger.info(f"[Tool] VLM 分析入库: {temp_path}")
             extra_meta = self._build_steal_tool_extra_meta(
@@ -118,7 +115,7 @@ class MemeStealToolWorkflow:
                 return
 
             if merged_idx:
-                new_paths = set(merged_idx.keys()) - before_paths
+                new_paths = merged_idx.keys()
                 if new_paths:
                     new_entry = next((merged_idx[p] for p in new_paths if isinstance(merged_idx.get(p), dict)), None)
                     if new_entry and isinstance(new_entry, dict):
@@ -177,7 +174,7 @@ class MemeStealToolWorkflow:
 
         # 3. 未提供 ref 或 ref 解析失败：取当前消息中第一张可用图片
         try:
-            for comp in event.get_messages():
+            for comp in message_parts(event, quoted=True):
                 if not isinstance(comp, MessageImage):
                     continue
                 for attr in ("url", "file", "path"):
@@ -218,7 +215,7 @@ class MemeStealToolWorkflow:
         ref_basename = Path(ref_norm).name if ref_norm else ""
 
         try:
-            comps = list(event.get_messages())
+            comps = list(message_parts(event, quoted=True))
         except Exception:
             return ""
 

@@ -2029,3 +2029,154 @@
 }
 @media (prefers-reduced-motion: reduce) {[data-theme="bili"] *, [data-theme="bili"] *::before, [data-theme="bili"] *::after{ animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+/* ════════════════════════════════════════════════════════════════════
+   外观优化补丁（追加在文件末尾，同优先级下覆盖上方规则）
+   1) 频道条：17 个情绪分类保持单行，放不下时横向滚动，不再折出孤行
+   2) 审核区：宽屏改三列，消除超宽卡片中间的大片空白
+   3) Banner 文案：桌面端在顶栏下方的可用区域内垂直居中，避免底部留白
+   ════════════════════════════════════════════════════════════════════ */
+
+@media (min-width: 769px) {
+    [data-theme="bili"] .channel-links {
+        flex-wrap: nowrap;
+        gap: 6px;
+        overflow-x: auto;
+        overflow-y: hidden;
+        overscroll-behavior-x: contain;
+        scrollbar-width: none;
+    }
+
+    [data-theme="bili"] .channel-links::-webkit-scrollbar { display: none; }
+
+    [data-theme="bili"] .channel-link { flex: 0 0 auto; padding: 0 10px; }
+}
+
+/* 窄于 1100px 时分类必然溢出，用右侧渐隐提示"还能往右滑" */
+@media (min-width: 769px) and (max-width: 1100px) {
+    [data-theme="bili"] .channel-links {
+        -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+        mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+    }
+}
+
+@media (min-width: 1400px) {
+    [data-theme="bili"] .review-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (min-width: 769px) {
+    [data-theme="bili"] .banner-copy { justify-content: center; }
+}
+
+/* ════════════════════════════════════════════════════════════════════
+   配色调整：banner 改为浅色柔光
+   原本是「粉→紫→蓝」4 色全饱和渐变，其中 #7B6CFF 紫色并非 B站品牌色。
+   现在改为淡粉 / 淡蓝 / 淡橙浅底（与下方 hero 卡片同一套浅色语言），
+   紫色全部移除；banner 变浅后，顶栏透明态的白色文字随之改为深色。
+   ════════════════════════════════════════════════════════════════════ */
+
+/* ── banner 底色 ── */
+
+[data-theme="bili"] .banner {
+    background: #FFF7F9;
+    color: var(--text1);
+}
+
+[data-theme="bili"] .banner-slide[data-theme="pink"] {
+    background:
+        radial-gradient(900px 380px at 88% -10%, rgba(255, 255, 255, .75), transparent 62%),
+        radial-gradient(700px 320px at 62% 125%, rgba(0, 174, 236, .12), transparent 70%),
+        linear-gradient(118deg, #FFF8FA 0%, #FFEAF1 48%, #FFDCE8 100%);
+}
+
+[data-theme="bili"] .banner-slide[data-theme="blue"] {
+    background:
+        radial-gradient(900px 380px at 88% -10%, rgba(255, 255, 255, .75), transparent 62%),
+        radial-gradient(700px 320px at 60% 130%, rgba(255, 102, 153, .12), transparent 72%),
+        linear-gradient(118deg, #F5FBFF 0%, #E3F6FD 48%, #CDEEFA 100%);
+}
+
+[data-theme="bili"] .banner-slide[data-theme="orange"] {
+    background:
+        radial-gradient(900px 380px at 88% -10%, rgba(255, 255, 255, .75), transparent 62%),
+        radial-gradient(700px 320px at 60% 130%, rgba(255, 102, 153, .10), transparent 72%),
+        linear-gradient(118deg, #FFFBF4 0%, #FFF0D8 48%, #FFE3D0 100%);
+}
+
+/* ── 装饰层：白色圆斑改品牌淡色，网格线改深色细线 ── */
+
+[data-theme="bili"] .banner .blob.b1 { background: rgba(255, 102, 153, .10); }
+
+[data-theme="bili"] .banner .blob.b2 { background: rgba(0, 174, 236, .10); }
+
+[data-theme="bili"] .banner .banner-grid {
+    background-image:
+        linear-gradient(rgba(24, 25, 28, .045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(24, 25, 28, .045) 1px, transparent 1px);
+}
+
+[data-theme="bili"] .banner .sticker { filter: drop-shadow(0 8px 16px rgba(24, 25, 28, .16)); }
+
+/* ── banner 文案：深色标题，去掉为白字准备的投影 ── */
+
+[data-theme="bili"] .banner-title { color: var(--text1); text-shadow: none; }
+
+[data-theme="bili"] .banner-title em { color: var(--brand_pink); }
+
+[data-theme="bili"] .banner-kicker { color: var(--text3); opacity: 1; }
+
+[data-theme="bili"] .banner-desc { color: var(--text2); opacity: 1; }
+
+[data-theme="bili"] .banner-link { color: var(--brand_blue); opacity: 1; }
+
+/* CTA：浅底上白按钮对比不足，改为主色实心按钮 */
+[data-theme="bili"] .banner-actions .btn-white {
+    background: var(--brand_pink);
+    color: #fff;
+    box-shadow: 0 6px 18px -8px rgba(255, 102, 153, .65);
+}
+
+[data-theme="bili"] .banner-actions .btn-white:hover {
+    background: var(--brand_pink_hover);
+    color: #fff;
+}
+
+/* ── 轮播点与"换一换"：改用与 hero 轮播点一致的深色 ── */
+
+[data-theme="bili"] .banner-dot { background: rgba(24, 25, 28, .18); }
+
+[data-theme="bili"] .banner-dot.is-active { background: var(--text1); }
+
+[data-theme="bili"] .banner-refresh {
+    background: rgba(255, 255, 255, .72);
+    color: var(--text2);
+    box-shadow: 0 2px 10px rgba(24, 25, 28, .06);
+}
+
+[data-theme="bili"] .banner-refresh:hover { background: #fff; color: var(--text1); }
+
+/* ── 顶栏透明态：深色文字 + 浅色渐隐，替代原先为白字准备的深色压暗 ── */
+
+[data-theme="bili"] .site-header { color: var(--text1); }
+
+[data-theme="bili"] .site-header::before {
+    background: linear-gradient(rgba(255, 255, 255, .35), rgba(255, 255, 255, 0));
+}
+
+/* 透明态下搜索框用白底，吸顶回到白底顶栏后才恢复浅灰 */
+[data-theme="bili"] .site-header:not(.is-stuck) .search-input {
+    background: rgba(255, 255, 255, .94);
+    border-color: rgba(24, 25, 28, .08);
+}
+
+[data-theme="bili"] .site-header:not(.is-stuck) .search-input:hover { background: #fff; }
+
+/* ── 移动端顶栏：品牌区不再抢占空间，搜索框拿回剩余宽度 ──
+   .header-left 原本是 flex:1 1 auto，会和 .header-center 平分剩余空间，
+   导致搜索框只剩 85px、占位符被裁成一个"搜"字。 */
+
+@media (max-width: 768px) {
+    [data-theme="bili"] .header-left { flex: 0 0 auto; }
+
+    [data-theme="bili"] .search-input { padding-right: 40px; }
+}

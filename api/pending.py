@@ -1,13 +1,12 @@
 """PendingRoutes methods for PluginAPI."""
 
-import asyncio
 from typing import Any
 
 from astrbot.api import logger
 from astrbot.api.web import json_response, request
 
 from ..core.util.blacklist import add_blacklist_hash
-from ..core.processing.pending_promotion import promote_pending
+from ..core.processing.pending_promotion import approve_one
 from ..core.util.safe_io import safe_remove_file
 
 class PendingRoutes:
@@ -96,19 +95,7 @@ class PendingRoutes:
         return list({int(i) for i in raw if i is not None})
 
     async def _approve_one(self, db, pending_id: int) -> tuple[bool, str]:
-        row = await asyncio.to_thread(db.get_pending, pending_id)
-        if row is None:
-            return False, 'pending not found'
-        if row.get('review_status') in ('queued', 'processing'):
-            return False, 'already queued'
-        if row.get('analysis_state', 'ready') != 'ready' or row.get('review_status') == 'failed':
-            if not await db.queue_pending_analysis(pending_id):
-                return False, 'already queued'
-            worker = getattr(self.plugin, 'pending_analysis_worker', None)
-            if worker is not None:
-                worker.wakeup.set()
-            return True, 'queued'
-        return await promote_pending(self.plugin, pending_id)
+        return await approve_one(self.plugin, db, pending_id)
 
     async def handle_pending_approve(self):
         """POST /pending/approve —— 批量通过 {id} 或 {ids:[]}。"""

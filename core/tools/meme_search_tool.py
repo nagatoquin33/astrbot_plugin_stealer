@@ -25,8 +25,8 @@ class MemeSearchToolWorkflow:
         """委托给 MemeSelector.smart_search。"""
         if idx is None:
             idx = (
-                await asyncio.to_thread(self.db_service.get_index_cache_readonly)
-                if self.db_service.count_total() > 0
+                await asyncio.to_thread(getattr(self.db_service, "get_readonly_index_view", self.db_service.get_index_cache_readonly))
+                if await asyncio.to_thread(self.db_service.count_total) > 0
                 else {}
             )
 
@@ -55,17 +55,14 @@ class MemeSearchToolWorkflow:
                 yield "搜索失败：当前会话已禁用表情包发送。"
                 return
 
-            if self.db_service.count_total() > 0:
-                idx = await asyncio.to_thread(self.db_service.get_index_cache_readonly)
+            if await asyncio.to_thread(self.db_service.count_total) > 0:
+                idx = await asyncio.to_thread(getattr(self.db_service, "get_readonly_index_view", self.db_service.get_index_cache_readonly))
             else:
                 logger.debug("索引未加载，正在加载...")
                 await self.index_manager.load_index()
-                idx = await asyncio.to_thread(self.db_service.get_index_cache_readonly)
+                idx = await asyncio.to_thread(getattr(self.db_service, "get_readonly_index_view", self.db_service.get_index_cache_readonly))
 
-            idx = await asyncio.to_thread(lambda: {
-                path: data for path, data in idx.items() if os.path.isfile(path)
-            })
-            search_options = {"limit": self.MAX_SEARCH_RESULTS, "idx": idx}
+            search_options = {"limit": self.MAX_SEARCH_RESULTS * 4, "idx": idx}
             if reply:
                 search_options["reply"] = str(reply).strip()[:500]
             if character:
@@ -81,7 +78,9 @@ class MemeSearchToolWorkflow:
             result_lines = ["可发送候选；核对台词与语气，再选择编号："]
 
             for path, desc, emotion, tags in results:
-                if os.path.exists(path):
+                if len(candidates) >= self.MAX_SEARCH_RESULTS:
+                    break
+                if await asyncio.to_thread(os.path.isfile, path):
                     meta = idx.get(path, {}) if isinstance(idx, dict) else {}
                     raw_scenes = meta.get("scenes", None) if isinstance(meta, dict) else None
                     if not raw_scenes:

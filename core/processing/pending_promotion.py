@@ -48,3 +48,19 @@ async def promote_pending(plugin, pending_id: int) -> tuple[bool, str]:
         except Exception as exc:
             logger.error(f"pending approval failed id={pending_id}: {exc}", exc_info=True)
             return False, str(exc)
+
+
+async def approve_one(plugin, db, pending_id):
+    row = await asyncio.to_thread(db.get_pending, pending_id)
+    if row is None:
+        return False, 'pending not found'
+    if row.get('review_status') in ('queued', 'processing'):
+        return False, 'already queued'
+    if row.get('analysis_state', 'ready') != 'ready' or row.get('review_status') == 'failed':
+        if not await db.queue_pending_analysis(pending_id):
+            return False, 'already queued'
+        worker = getattr(plugin, 'pending_analysis_worker', None)
+        if worker is not None:
+            worker.wakeup.set()
+        return True, 'queued'
+    return await promote_pending(plugin, pending_id)

@@ -43,7 +43,7 @@ class MemeSearchEngine:
 
     def get_index(self) -> dict[str, Any]:
         db_service = getattr(self.plugin, "db_service", None)
-        return db_service.get_index_cache_readonly() if db_service else {}
+        return getattr(db_service, "get_readonly_index_view", db_service.get_index_cache_readonly)() if db_service else {}
 
     @staticmethod
     def _search_signature_from_index(idx: dict[str, Any]) -> str:
@@ -88,6 +88,8 @@ class MemeSearchEngine:
         """计算 BM25 语料签名。"""
         db_service = getattr(self.plugin, "db_service", None)
 
+        if prefer_db_signature and getattr(idx, "signature", None):
+            return idx.signature
         if prefer_db_signature and db_service and db_service.count_total() > 0:
             try:
                 return db_service.get_corpus_signature()

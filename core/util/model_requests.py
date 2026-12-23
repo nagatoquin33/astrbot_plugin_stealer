@@ -152,8 +152,8 @@ class ModelRequestGate:
         await self._acquire_slot(state, eff_concurrency, eff_priority)
         try:
             async with state.pace_lock:
-                delay = state.next_time - time.monotonic()
-                if delay > 0:
+                # Windows 计时器可能提前唤醒，等待期间也可能收到新的限流响应。
+                while (delay := state.next_time - time.monotonic()) > 0:
                     await asyncio.sleep(delay)
                 cfg = getattr(self.plugin, "plugin_config", None)
                 interval = max(0.0, float(getattr(cfg, "model_request_interval", 5.0)))

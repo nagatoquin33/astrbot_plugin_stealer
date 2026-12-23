@@ -16,12 +16,27 @@ from ..util.normalization import canonicalize_path, normalize_label_list
 from ..processing.semantic_schema import SEARCH_METADATA_FIELDS
 
 
+from .platform_assets import PlatformAssets
 from .schema import DatabaseSchema
 from .source_repository import SourceRepository
 from .library_queries import LibraryQueries
 from .storage_paths import resolve_image_path, store_image_path
 from .pending_repository import PendingRepository
 from .embedding_repository import EmbeddingRepository
+
+
+def _readonly(*args, **kwargs):
+    raise TypeError("共享检索视图只读")
+
+
+class ReadonlyList(list):
+    __setitem__ = __delitem__ = __iadd__ = __imul__ = _readonly
+    append = extend = insert = pop = clear = remove = reverse = sort = _readonly
+
+
+class ReadonlyIndex(dict):
+    __setitem__ = __delitem__ = __ior__ = _readonly
+    update = pop = popitem = clear = setdefault = _readonly
 
 
 class IndexSnapshot(dict):
@@ -36,6 +51,7 @@ class IndexSnapshot(dict):
 
 class DatabaseService(
     DatabaseSchema,
+    PlatformAssets,
     SourceRepository,
     LibraryQueries,
     PendingRepository,
@@ -44,12 +60,13 @@ class DatabaseService(
     """SQLite 数据库服务，管理表情包索引存储。"""
 
     _RELATED_FETCH_CHUNK_SIZE = 400
+    _MAX_IDLE_CONNECTIONS = 16
 
     # 表结构版本，用于迁移检测
-    SCHEMA_VERSION = 9
+    SCHEMA_VERSION = 10
     EXTERNAL_SCHEMA_VERSION = 1
 
-    def __init__(self, db_path: str | Path | None = None, *, data_root: Path | None = None):
+    def __init__(self, db_path: str | Path | None = None, *, data_root: Path | None = None, reuse_connections=False):
         """初始化数据库服务。
 
         Args:
@@ -67,6 +84,11 @@ class DatabaseService(
         self._ensure_db_dir()
 
         # 初始化数据库表结构
+        self._reuse_connections = reuse_connections
+        self._local = threading.local()
+        self._connections = set()
+        self._connection_lock = threading.Lock()
+        self._closed = False
         self._init_schema()
 
         # 异步锁，保护并发写入
@@ -96,9 +118,51 @@ class DatabaseService(
 
         使用 WAL 模式支持并发读写。
         """
+        if not self._reuse_connections:
+            conn = self._open_connection()
+            try:
+                yield conn
+            finally:
+                conn.close()
+            return
+        conn = getattr(self._local, "connection", None)
+        nested = getattr(self._local, "busy", False)
+        if nested or conn is None:
+            conn = self._open_connection()
+            if not nested:
+                self._local.connection = conn
+        with self._connection_lock:
+            if self._closed:
+                conn.close()
+                raise RuntimeError("数据库服务已关闭")
+            self._connections.discard(conn)
+        self._local.busy = True
+        try:
+            yield conn
+        finally:
+            if conn.in_transaction:
+                conn.rollback()
+            self._local.busy = nested
+            with self._connection_lock:
+                if self._closed or nested or len(self._connections) >= self._MAX_IDLE_CONNECTIONS:
+                    if not nested:
+                        self._local.connection = None
+                    conn.close()
+                else:
+                    self._connections.add(conn)
+
+    def close(self):
+        """关闭空闲连接，正在执行的事务退出时自行释放。"""
+        with self._connection_lock:
+            self._closed = True
+            for conn in self._connections:
+                conn.close()
+            self._connections.clear()
+
+    def _open_connection(self):
         conn = sqlite3.connect(
             self._db_path,
-            timeout=30.0,
+            timeout=30.0, check_same_thread=False,
             isolation_level=None,  # 自动提交模式，配合 WAL
         )
         conn.execute("PRAGMA journal_mode=WAL")
@@ -107,10 +171,7 @@ class DatabaseService(
         conn.execute("PRAGMA cache_size=-8000")  # 8MB cache
         conn.execute("PRAGMA foreign_keys=ON")  # 启用外键约束，支持 CASCADE
         conn.row_factory = sqlite3.Row
-        try:
-            yield conn
-        finally:
-            conn.close()
+        return conn
 
     @staticmethod
     def _dump_emotions_json(value: Any) -> str | None:
@@ -198,7 +259,7 @@ class DatabaseService(
             rows = conn.execute(
                 """
                 SELECT COALESCE(character, '') as character, COUNT(*) as cnt
-                FROM emoji WHERE (? = 0 OR COALESCE(is_favorite, 0) = 0)
+                FROM emoji WHERE (? = 0 OR (COALESCE(is_favorite, 0) = 0 AND COALESCE(source, '') != 'qq_fav'))
                 GROUP BY COALESCE(character, '')
                 """, (int(exclude_favorites),)
             ).fetchall()
@@ -773,6 +834,7 @@ class DatabaseService(
                     "UPDATE meme_source_item SET path = ? WHERE path = ?",
                     (new_path, old_path),
                 )
+                conn.execute("UPDATE emoji_platform_asset SET path=? WHERE path=?", (new_path, old_path))
                 conn.execute("DELETE FROM emoji WHERE path = ?", (old_path,))
                 conn.execute("COMMIT")
                 return True
@@ -782,6 +844,13 @@ class DatabaseService(
                 raise
 
     # ── 批量操作 ──
+
+    def _insert_with_asset(self, conn, path, meta, now):
+        # 替换同一张图片时保留平台资源，覆盖为其他图片时丢弃旧凭据。
+        row = conn.execute("SELECT a.* FROM emoji_platform_asset a JOIN emoji e USING(path) "
+                           "WHERE a.path=? AND e.hash=?", (path, meta.get("hash"))).fetchone()
+        conn.execute(self._INSERT_EMOJI_SQL, self._emoji_insert_values(path, meta, now=now))
+        self._save_asset(conn, path, {**dict(row or {}), **meta})
 
     async def insert_batch(self, emojis: list[dict[str, Any]]) -> int:
         """批量插入表情包记录。
@@ -817,10 +886,7 @@ class DatabaseService(
                     if not path:
                         continue
 
-                    conn.execute(
-                        self._INSERT_EMOJI_SQL,
-                        self._emoji_insert_values(path, emoji, now=now),
-                    )
+                    self._insert_with_asset(conn, path, emoji, now)
 
                     # 删除旧标签/场景
                     conn.execute("DELETE FROM emoji_tag WHERE path = ?", (path,))
@@ -856,7 +922,11 @@ class DatabaseService(
         """返回可独立修改的完整快照；同一 revision 只从 SQLite 加载一次。"""
         return self.get_search_snapshot()[0]
 
-    def get_search_snapshot(self) -> tuple[dict[str, Any], str]:
+    def get_readonly_index_view(self):
+        """返回共享检索视图，编辑请使用独立快照。"""
+        return self.get_search_snapshot(shared=True)[0]
+
+    def get_search_snapshot(self, *, shared=False) -> tuple[dict[str, Any], str]:
         """Metadata and corpus version from the same SQLite read transaction."""
         with self._snapshot_lock, self._get_connection() as conn:
             conn.execute("BEGIN")
@@ -865,8 +935,15 @@ class DatabaseService(
             )}
             revision = versions["library_revision"]
             if revision != self._snapshot_revision:
-                self._snapshot = {entry["path"]: entry for entry in self._read_index(conn).values()}
+                self._snapshot = ReadonlyIndex({
+                    entry["path"]: ReadonlyIndex({k: ReadonlyList(v) if isinstance(v, list) else v
+                                                  for k, v in entry.items()})
+                    for entry in self._read_index(conn).values()
+                })
+                self._snapshot.signature = f"{versions['corpus_id']}:{versions['corpus_revision']}"
                 self._snapshot_revision = revision
+            if shared:
+                return self._snapshot, f"{versions['corpus_id']}:{versions['corpus_revision']}"
             snapshot = {
                 path: {key: value.copy() if isinstance(value, list) else value for key, value in entry.items()}
                 for path, entry in self._snapshot.items()
@@ -974,10 +1051,7 @@ class DatabaseService(
                         continue
                     meta = desired_index[path]
                     now = int(time.time())
-                    conn.execute(
-                        self._INSERT_EMOJI_SQL,
-                        self._emoji_insert_values(stored_paths[path], meta, now=now),
-                    )
+                    self._insert_with_asset(conn, stored_paths[path], meta, now)
                     self._insert_related_values_sync(
                         conn,
                         table="emoji_tag",

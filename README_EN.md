@@ -159,7 +159,7 @@ All public settings can be changed in the AstrBot admin panel. Defaults below ma
 | **Content filtration** | `false` | Use VLM to filter inappropriate images; adds processing time |
 | **Pending pool capacity** | `200` | Stealing pauses at this many pending images and resumes after review |
 | **Require manual review for auto-steal** | `true` | Save originals before vision calls. Approval immediately queues background analysis; successful results enter the library. With review off, automatic analysis continues |
-| **QQ_Official collection mode** | `cdn_only` | `all_images` collects every image; `cdn_only` uses emoji CDN markers; `gif_only` keeps GIFs only |
+| **QQ_Official collection mode** | `cdn_only` | `all_images` collects every image; `cdn_only` uses emoji CDN markers; `gif_only` keeps GIFs only. `smart` accepts CDN stickers, GIFs and small images up to 640 pixels with an aspect ratio up to 2:1 |
 
 </details>
 
@@ -302,7 +302,12 @@ If the creator cannot operate a freshly opened panel, inspect `[MemeMenu]` logs.
 | `on` / `off` | Enable / disable meme collection |
 | `auto_on` / `auto_off` | Enable / disable auto-send |
 | `clean [force]` | Clean unclassified raw staging images |
-| `偷` | Enter 30-second forced collection mode |
+| `偷` | Collect a quoted image, queue up to 50 images from a quoted forward, or open a 30-second capture window |
+| `sync_qq_fav [count]` | Queue the current OneBot account’s QQ favorites for review, up to 500 |
+| `harvest [count]` | Collect marked stickers from recent group messages, default 100 and maximum 500 |
+| `album [id]` / `essence` | List albums, import up to 100 photos across album pages, or collect images from group highlights |
+| `list card` | Preview original images in a OneBot merged forward |
+| `review` | Show pending images in the current official QQ chat with admin review buttons |
 | `group show` | View send/steal filter configuration |
 | `group <send\|steal> priority <wl\|bl>` | Set whitelist/blacklist conflict priority |
 | `group <send\|steal> <wl\|bl> <add\|del\|clear> [group:<id>\|user:<id>]` | Manage group and user filter lists |
@@ -314,6 +319,10 @@ If the creator cannot operate a freshly opened panel, inspect `[MemeMenu]` logs.
 | `natural_analysis <on\|off>` | Switch between the two emotion-analysis modes |
 | `clear_emotion_cache` | Clear cached emotion-analysis results |
 | `tag_stats [N]` | Inspect tag/scene statistics; N defaults to 15 |
+
+Run `/meme sync_qq_fav 50` and approve items in the dashboard. Once analysis finishes, new items appear in **QQ stickers**. Sync is one-way. Duplicates keep their existing library. QQ stickers are exempt from automatic eviction. Other imports use normal library rules. Commands require support from the connected OneBot implementation.
+
+Use `file_uri` only when the bot and adapter share absolute paths. Official QQ media caching is enabled by default. Markdown cards require permission. Prefer private review because group members can see pending images. Reaction feedback, cooldown reactions, typing indicators, dynamic summaries and quoted replies are opt-in. Disable cancellation on new messages to allow delayed quoted replies.
 
 ### LLM Tool Calls (automatic during conversation)
 
@@ -338,7 +347,7 @@ If the creator cannot operate a freshly opened panel, inspect `[MemeMenu]` logs.
 
 ### Libraries and automatic eviction
 
-The dashboard separates General (formerly Unassigned), Favorites, and Character libraries. Favorited character stickers appear under Favorites while retaining their character assignment. These protected libraries and external/pinned imports neither count toward `max_reg_num` nor participate in automatic eviction. Use Least used or Oldest sorting and batch deletion to manage them manually.
+The dashboard separates General, Favorites, Characters, and QQ stickers. Synced QQ stickers stay in their own library even when marked as favorites or assigned to characters. Favorited character stickers appear under Favorites while retaining their character assignment. These protected libraries and external/pinned imports neither count toward `max_reg_num` nor participate in automatic eviction. Use Least used or Oldest sorting and batch deletion to manage them manually.
 
 Eligible general stickers receive `score = w * low_usage + (1-w) * old_age`, using min-max normalization of `use_count` and `created_at` within the eligible set. Lower counts and older creation times score higher; a constant component contributes zero. Default `w=0.7`; only the overflow is removed, highest score first. Ties use lower usage, older creation, then path. Weight 0 prioritizes age; weight 1 prioritizes low usage.
 

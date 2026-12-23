@@ -52,6 +52,15 @@ class PluginConfig(BaseModel):
     # - cdn_only：仅收录带表情 CDN 特征的图片（默认）
     # - all_images：该平台消息中的图片附件全部按表情收录（普通图片也会被收）
     # - gif_only：仅收录 GIF 格式的图片（QQ 表情包多为 GIF，可过滤静态图/普通图）
+    qqofficial_markdown_media_enabled: bool = False
+    qqofficial_media_cache_enabled: bool = True
+    onebot_transport_mode: str = 'auto'
+    onebot_prefer_mface_replay: bool = True
+    onebot_typing_enabled: bool = False
+    onebot_dynamic_summary: bool = False
+    enable_emoji_reaction_fallback: bool = False
+    enable_reaction_feedback: bool = False
+    reply_quote_on_interleaved_chat: bool = False
     qqofficial_steal_mode: str = "cdn_only"
     lark_steal_images: bool = False
 

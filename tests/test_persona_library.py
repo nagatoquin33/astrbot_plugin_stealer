@@ -173,7 +173,10 @@ async def test_jev_tries_character_then_general_when_rejected(env, tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_menu_random_prefers_unseen_character_then_shared(env):
+async def test_menu_random_prefers_unseen_character_then_shared(env, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for name in ("shared", "special"):
+        (tmp_path / name).touch()
     from core.commands.meme_menu_command import MemeMenuCommand
 
     env.event._stealer_persona_character = "revenant"
