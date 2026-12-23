@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.3] - 2026-12-23
+
+### added
+- 新增独立「QQ 表情包」分区：通过 `/meme sync_qq_fav` 单向同步当前机器人 QQ 收藏进入待审核池，审核通过后归入独立分区，不占用普通图库容量且不参与自动淘汰；`/meme status`、WebUI 四套主题与三语 i18n 同步支持该分区。
+- 新增 `core/platforms/` 统一平台能力层与数据库 Schema v10（`emoji_platform_asset`、`platform_media_cache` 与 `emoji_pending.platform_json`），持久化商城表情凭据、SnowLuma 收藏表情标识与官机富媒体缓存，且不触发语义语料与向量重建。
+- **QQ 官机能力增强**：
+  - 富媒体 `file_info` 按会话与 TTL 缓存复用，跳过重复上传并减少每日上传配额消耗。
+  - 按原消息 `msg_id` 与按钮回调 `event_id` 独立跟踪被动回复窗口与单调递增 `msg_seq`，避免连点按钮误触额度上限或意外降级消耗主动消息配额。
+  - `qqofficial_steal_mode` 新增 `smart` 智能识别模式（基于附件 `content_type`、尺寸与体积筛选），并支持官机大 GIF 自动抽帧压缩与群聊延迟发图防歪楼引用（`REFIDX_`）。
+  - 新增 `/meme review` 原生按钮审图面板、`/meme list` 按钮翻页，以及可选的 `qqbot-media://` 图文与按钮同屏（需具备官机 Markdown 权限，无权限自动降级）。
+- **OneBot（SnowLuma / NapCat / LLOneBot / Lagrange）能力增强**：
+  - 自动探测协议端能力矩阵，支持商城表情 `mface` 原生回放、SnowLuma 云端收藏直发（`send_custom_face`）、可选本地 `file_uri` 直传、动态自定义摘要、私聊等待期输入状态及 `get_image` 断链急救。
+  - 新增 `/meme harvest [条数]`（群历史挖掘）、`/meme album [相册ID]`（群相册列表与导入）、`/meme essence`（群精华收录）、`/meme 偷` 合并转发拆包，以及 `/meme list ... card` 合并转发原画动图预览。
+  - 新增可选消息表态能力：自动发图冷却期允许贴表情降级（`enable_emoji_reaction_fallback`），开启 `enable_reaction_feedback` 后可根据群友表态温和调整排序，并支持管理员贴踩（`77`/👎）或引用回复“撤回/拉黑”即时纠错。
+- 强制收录 `/meme 偷` 与 LLM 工具 `steal_meme` 支持从引用消息（`Reply.chain`）提取图片，覆盖 QQ 官机与 OneBot。
+
+### changed
+- 检索与存储热路径性能优化：支持 SQLite 线程局部连接复用（带空闲上限并在卸载时释放）、只读检索视图零深拷贝、解除多群并发选图的全局网络锁、按语料版本缓存预拆分字面召回表，并将检索与随机试发的文件存在性校验改为候选窗口惰性检查。
+- 图片下载改为流式分块读取并增加 25MB 字节上限护栏，同步磁盘读写移出事件循环；WebUI B 站主题样式与分区入口同步打磨。
+
+### fixed
+- 修复 `qq_official_webhook` 平台在 `PlatformDetector` 中未被识别为 QQ 官机导致自动收图配置不生效的问题。
+- 修复商城表情元信息（`qq_emoji_id`、`qq_emoji_package_id`、`qq_key`）写入 SQLite 时被丢弃的问题。
+
 ## [3.3.2] - 2026-12-19
 
 ### changed

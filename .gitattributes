@@ -1,6 +1,7 @@
 # Keep the installable release archive focused on runtime plugin files.
 /.github export-ignore
 /CLAUDE.md export-ignore
+/AGENTS.md export-ignore
 /scripts export-ignore
 /tests export-ignore
 /ruff.toml export-ignore

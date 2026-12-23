@@ -25,8 +25,11 @@ help: |
   管理指令（仅管理员）：
   - /meme on / /meme off：开启 / 关闭表情包收集
   - /meme auto_on / /meme auto_off：开启 / 关闭自动发送
-  - /meme list [分类] [每页数量] [页码]：查看 bot 已收录的表情包
-  - /meme 偷：进入 30 秒强制收录模式
+  - /meme list [分类] [每页数量] [页码] [card]：查看 bot 已收录的表情包（OneBot 下传 card 可用合并转发预览原画动图）
+  - /meme 偷：进入 30 秒强制收录模式；带图、引用图片或合并转发时可直接收录
+  - /meme review：在 QQ 官机打开待审核池按钮审图面板
+  - /meme sync_qq_fav [数量]：同步当前机器人 QQ 收藏至待审核池，通过后进入独立「QQ 表情包」分区
+  - /meme harvest [条数] / /meme album [相册ID] / /meme essence：从 OneBot 群历史、群相册或群精华批量收录至待审核池
   - /meme clean [raw]：清理未分类的暂存图文件
   - /meme delete <序号|文件名>：删除表情包
   - /meme blacklist <序号|文件名>：删除并加入黑名单
@@ -36,7 +39,7 @@ help: |
 
   对话中 LLM 可自动调用 search_meme / send_meme / steal_meme 工具搜索、发送和收录表情包。
   WebUI：在插件详情页点击「表情管理」进入管理面板；「外部源」可导入 Meme Pack、GitHub 资源包仓库或同步 HTTPS JSON 目录，也能在导入整套角色表情时批量分配角色。
-version: 3.3.2
+version: 3.3.3
 support_platforms:
   - aiocqhttp
   - telegram
