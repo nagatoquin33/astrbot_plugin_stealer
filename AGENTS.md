@@ -84,9 +84,9 @@ python scripts/release.py validate
 
 ## Git 与发布
 
-- `.gitignore` 忽略本地运行数据与预览目录。保留 `AGENTS.md`、`tests/` 和 `docs/external-sources.md` 的可跟踪性。
-- 提交前把完整标题和正文交给 33 审核。提交前缀用英文，标题和正文用中文，只写改动及已完成的检查。禁止添加 AI 署名尾注。推送按当次授权执行。
-- 发布说明记录功能、行为、配置和用法的变化。常规注释维护无需单列，只有修复的版本也可以发布。
-- CI 在拉取请求或手动运行时用 Python 3.12 和 3.13 执行检查，安装包构建检查只跑在 3.12。普通代码提交需要远端验证时手动运行 CI。
-- `master` 或 `main` 上推送 `metadata.yaml` 的变更会触发 Release 并检查版本递增。手动运行时仅在启用 `publish` 后创建标签和正式发布。安装包取自 `git archive HEAD`，归档路径由 `.gitattributes` 控制。
-- 安装包构建、ZIP 和 SHA-256 生成、正式资产下载验收由 GitHub Actions 负责。本地验证用 `validate`，不跑 `package`、不建打包预览，也不下载正式资产做重复校验。33 明确要求获取安装包时再下载。
+- 不要提交本地运行数据、临时预览或个人工具配置（由 `.gitignore` 过滤）；改动代码时同步维护对应的 `tests/` 用例与对外文档（如 `README.md`、`docs/external-sources.md`）。
+- 提交信息使用英文前缀（如 `feat:`、`fix:`、`docs:`、`refactor:`）配合简洁的中文标题与正文，只写实际改动和已完成的检查，不附加 AI 署名尾注；推送前按需确认范围。
+- 发布说明记录功能、行为、配置和用法的变化，纯修复版本也可独立发布。
+- CI 在 Pull Request 或手动触发时运行 Python 3.12 / 3.13 检查，安装包构建检查运行在 Python 3.12。
+- `master` / `main` 分支上 `metadata.yaml` 版本号递增的推送会触发 Release 工作流；手动触发时仅在启用 `publish` 后创建标签与正式发布。发行包取自 `git archive HEAD`，打包范围由 `.gitattributes` 控制。
+- 正式安装包、ZIP 与 SHA-256 由 GitHub Actions 统一构建与校验；本地发布前验证使用 `python scripts/release.py validate`。
